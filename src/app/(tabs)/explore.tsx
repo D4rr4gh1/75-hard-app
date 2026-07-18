@@ -3,6 +3,7 @@ import { SymbolView } from 'expo-symbols';
 import { Platform, Pressable, ScrollView, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { Button } from '@/components/button';
 import { ExternalLink } from '@/components/external-link';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
@@ -10,6 +11,8 @@ import { Collapsible } from '@/components/ui/collapsible';
 import { WebBadge } from '@/components/web-badge';
 import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { useAuth } from '@/lib/auth-context';
+import { supabase } from '@/lib/supabase';
 
 export default function TabTwoScreen() {
   const safeAreaInsets = useSafeAreaInsets();
@@ -18,6 +21,7 @@ export default function TabTwoScreen() {
     bottom: safeAreaInsets.bottom + BottomTabInset + Spacing.three,
   };
   const theme = useTheme();
+  const { session } = useAuth();
 
   const contentPlatformStyle = Platform.select({
     android: {
@@ -56,6 +60,19 @@ export default function TabTwoScreen() {
               </ThemedView>
             </Pressable>
           </ExternalLink>
+        </ThemedView>
+
+        <ThemedView type="backgroundElement" style={styles.accountSection}>
+          <ThemedText type="small" themeColor="textSecondary">
+            Signed in as
+          </ThemedText>
+          <ThemedText type="smallBold">{session?.user.email}</ThemedText>
+          <Button
+            title="Sign out"
+            variant="secondary"
+            onPress={() => supabase.auth.signOut()}
+            style={styles.signOutButton}
+          />
         </ThemedView>
 
         <ThemedView style={styles.sectionsWrapper}>
@@ -165,6 +182,17 @@ const styles = StyleSheet.create({
   },
   collapsibleContent: {
     alignItems: 'center',
+  },
+  accountSection: {
+    marginHorizontal: Spacing.four,
+    padding: Spacing.four,
+    borderRadius: Spacing.three,
+    gap: Spacing.one,
+  },
+  signOutButton: {
+    marginTop: Spacing.two,
+    alignSelf: 'flex-start',
+    paddingHorizontal: Spacing.four,
   },
   imageTutorial: {
     width: '100%',
