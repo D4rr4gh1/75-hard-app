@@ -41,6 +41,24 @@ export async function createCustomDefinition(
   return data;
 }
 
+export async function getAttemptWithDefinition(
+  attemptId: string
+): Promise<ChallengeAttempt & { challenge_definitions: ChallengeDefinition }> {
+  const { data, error } = await supabase
+    .from('challenge_attempts')
+    .select('*, challenge_definitions(*)')
+    .eq('id', attemptId)
+    .single();
+  if (error) throw error;
+  return data;
+}
+
+export async function getDailyLog(logId: string): Promise<DailyLog> {
+  const { data, error } = await supabase.from('daily_logs').select('*').eq('id', logId).single();
+  if (error) throw error;
+  return data;
+}
+
 export async function getPresetDefinitions(): Promise<ChallengeDefinition[]> {
   const { data, error } = await supabase
     .from('challenge_definitions')

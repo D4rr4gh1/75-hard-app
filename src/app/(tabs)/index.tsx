@@ -24,18 +24,32 @@ import {
   startAttempt,
   uploadProgressPhoto,
 } from '@/lib/challenges';
-import { dayNumber } from '@/lib/date';
+import { Json } from '@/lib/database.types';
+import { dayNumber, todayISODate } from '@/lib/date';
 import { ChallengeGroup, getMyGroups, GroupRole } from '@/lib/groups';
-import { TaskSchemaEntry } from '@/types/challenge';
+import { loadCache, saveCache } from '@/lib/local-cache';
+import { useIsOnline } from '@/lib/network';
+import { enqueueAction, flushQueue, getPendingCount } from '@/lib/offline-queue';
+import { requiredDailyTasks, TaskSchemaEntry } from '@/types/challenge';
 
 type Attempt = ChallengeAttempt & {
   challenge_definitions: ChallengeDefinition;
   challenge_groups: { name: string } | null;
 };
 
+type CachedChecklist = {
+  attempt: Attempt;
+  checklist: ChecklistState;
+};
+
+function checklistCacheKey(userId: string, date: string) {
+  return `checklist_cache_${userId}_${date}`;
+}
+
 export default function HomeScreen() {
   const { session } = useAuth();
   const userId = session?.user.id;
+  const isOnline = useIsOnline();
 
   const [loading, setLoading] = useState(true);
   const [presets, setPresets] = useState<ChallengeDefinition[]>([]);
@@ -43,13 +57,35 @@ export default function HomeScreen() {
   const [attempt, setAttempt] = useState<Attempt | null>(null);
   const [checklist, setChecklist] = useState<ChecklistState | null>(null);
   const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
+  const [pendingCount, setPendingCount] = useState(0);
+  const [offlineNoCache, setOfflineNoCache] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     if (!userId) return;
     setLoading(true);
     setError(null);
+    setOfflineNoCache(false);
+
+    if (!isOnline) {
+      const cached = await loadCache<CachedChecklist>(checklistCacheKey(userId, todayISODate()));
+      if (cached) {
+        setAttempt(cached.attempt);
+        setChecklist(cached.checklist);
+      } else {
+        setAttempt(null);
+        setChecklist(null);
+        setOfflineNoCache(true);
+      }
+      setPendingCount(await getPendingCount());
+      setLoading(false);
+      return;
+    }
+
     try {
+      await flushQueue();
+      setPendingCount(await getPendingCount());
+
       const activeAttempt = await getActiveAttempt(userId);
       setAttempt(activeAttempt);
 
@@ -60,16 +96,20 @@ export default function HomeScreen() {
         setChecklist(null);
       } else {
         const taskSchema = activeAttempt.challenge_definitions.task_schema as unknown as TaskSchemaEntry[];
-        setChecklist(
-          await loadTodayChecklist(activeAttempt, taskSchema, activeAttempt.challenge_definitions.duration_days)
+        const loaded = await loadTodayChecklist(
+          activeAttempt,
+          taskSchema,
+          activeAttempt.challenge_definitions.duration_days
         );
+        setChecklist(loaded);
+        await saveCache(checklistCacheKey(userId, todayISODate()), { attempt: activeAttempt, checklist: loaded });
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setLoading(false);
     }
-  }, [userId]);
+  }, [userId, isOnline]);
 
   useEffect(() => {
     refresh();
@@ -100,21 +140,37 @@ export default function HomeScreen() {
   }
 
   async function handleToggle(task: TaskSchemaEntry, completed: boolean, amount?: number) {
-    if (!attempt || !checklist) return;
+    if (!attempt || !checklist || !userId) return;
     setBusyTaskId(task.task_id);
     try {
       const value = task.kind === 'checkbox' ? undefined : { amount: amount ?? task.target_value };
-      await setTaskCompletion({
-        attempt,
-        log: checklist.log,
-        taskSchema: attempt.challenge_definitions.task_schema as unknown as TaskSchemaEntry[],
-        durationDays: attempt.challenge_definitions.duration_days,
-        challengeName: attempt.challenge_definitions.name,
-        taskId: task.task_id,
-        completed,
-        value,
-      });
-      await refresh();
+
+      if (isOnline) {
+        await setTaskCompletion({
+          attempt,
+          log: checklist.log,
+          taskSchema: attempt.challenge_definitions.task_schema as unknown as TaskSchemaEntry[],
+          durationDays: attempt.challenge_definitions.duration_days,
+          challengeName: attempt.challenge_definitions.name,
+          taskId: task.task_id,
+          completed,
+          value,
+        });
+        await refresh();
+      } else {
+        const updated = applyOptimisticCompletion(attempt, checklist, task, completed, value);
+        setChecklist(updated);
+        await saveCache(checklistCacheKey(userId, todayISODate()), { attempt, checklist: updated });
+        await enqueueAction({
+          kind: 'toggle_task',
+          attemptId: attempt.id,
+          logId: checklist.log.id,
+          taskId: task.task_id,
+          completed,
+          value,
+        });
+        setPendingCount(await getPendingCount());
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -125,7 +181,12 @@ export default function HomeScreen() {
   async function handleNotes(taskId: string, notes: string) {
     if (!checklist) return;
     try {
-      await setTaskNotes(checklist.log.id, taskId, notes);
+      if (isOnline) {
+        await setTaskNotes(checklist.log.id, taskId, notes);
+      } else {
+        await enqueueAction({ kind: 'set_notes', logId: checklist.log.id, taskId, notes });
+        setPendingCount(await getPendingCount());
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
@@ -149,25 +210,51 @@ export default function HomeScreen() {
     setBusyTaskId(task.task_id);
     try {
       const fileExt = asset.fileName?.split('.').pop() ?? 'jpg';
-      await uploadProgressPhoto({
-        userId,
-        attemptId: attempt.id,
-        logId: checklist.log.id,
-        groupId: attempt.group_id,
-        uri: asset.uri,
-        contentType: asset.mimeType ?? 'image/jpeg',
-        fileExt,
-      });
-      await setTaskCompletion({
-        attempt,
-        log: checklist.log,
-        taskSchema: attempt.challenge_definitions.task_schema as unknown as TaskSchemaEntry[],
-        durationDays: attempt.challenge_definitions.duration_days,
-        challengeName: attempt.challenge_definitions.name,
-        taskId: task.task_id,
-        completed: true,
-      });
-      await refresh();
+
+      if (isOnline) {
+        await uploadProgressPhoto({
+          userId,
+          attemptId: attempt.id,
+          logId: checklist.log.id,
+          groupId: attempt.group_id,
+          uri: asset.uri,
+          contentType: asset.mimeType ?? 'image/jpeg',
+          fileExt,
+        });
+        await setTaskCompletion({
+          attempt,
+          log: checklist.log,
+          taskSchema: attempt.challenge_definitions.task_schema as unknown as TaskSchemaEntry[],
+          durationDays: attempt.challenge_definitions.duration_days,
+          challengeName: attempt.challenge_definitions.name,
+          taskId: task.task_id,
+          completed: true,
+        });
+        await refresh();
+      } else {
+        // Order matters: the photo has to actually exist before the
+        // checklist completion (and its streak/day-completion math) replays.
+        await enqueueAction({
+          kind: 'upload_photo',
+          userId,
+          attemptId: attempt.id,
+          logId: checklist.log.id,
+          uri: asset.uri,
+          contentType: asset.mimeType ?? 'image/jpeg',
+          fileExt,
+        });
+        await enqueueAction({
+          kind: 'toggle_task',
+          attemptId: attempt.id,
+          logId: checklist.log.id,
+          taskId: task.task_id,
+          completed: true,
+        });
+        const updated = applyOptimisticCompletion(attempt, checklist, task, true, undefined);
+        setChecklist(updated);
+        await saveCache(checklistCacheKey(userId, todayISODate()), { attempt, checklist: updated });
+        setPendingCount(await getPendingCount());
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -179,6 +266,17 @@ export default function HomeScreen() {
     return (
       <ThemedView style={styles.centered}>
         <ActivityIndicator />
+      </ThemedView>
+    );
+  }
+
+  if (offlineNoCache) {
+    return (
+      <ThemedView style={styles.centered}>
+        <ThemedText themeColor="textSecondary" style={styles.centeredText}>
+          You&apos;re offline and today&apos;s checklist hasn&apos;t loaded on this device yet. Connect
+          once to load it, then it&apos;ll keep working offline for the rest of the day.
+        </ThemedText>
       </ThemedView>
     );
   }
@@ -205,6 +303,17 @@ export default function HomeScreen() {
           </ThemedText>
           <ThemedText type="smallBold">🔥 {attempt.current_day_streak} day streak</ThemedText>
         </ThemedView>
+
+        {!isOnline && (
+          <ThemedView type="backgroundElement" style={styles.offlineBanner}>
+            <ThemedText type="small">You&apos;re offline — changes will sync once you reconnect.</ThemedText>
+          </ThemedView>
+        )}
+        {isOnline && pendingCount > 0 && (
+          <ThemedView type="backgroundElement" style={styles.offlineBanner}>
+            <ThemedText type="small">Syncing {pendingCount} change{pendingCount === 1 ? '' : 's'}…</ThemedText>
+          </ThemedView>
+        )}
 
         {checklist?.streakJustBroke && (
           <ThemedView type="backgroundElement" style={styles.streakBanner}>
@@ -244,6 +353,42 @@ export default function HomeScreen() {
       </SafeAreaView>
     </ScrollView>
   );
+}
+
+/**
+ * Client-side mirror of the completions half of recomputeDayCompletion, for
+ * instant offline feedback. Streak numbers are deliberately left untouched —
+ * that math depends on server state (yesterday's log, other queued actions)
+ * we can't safely recompute offline, so it just shows the last-known value
+ * until the queue flushes.
+ */
+function applyOptimisticCompletion(
+  attempt: Attempt,
+  checklist: ChecklistState,
+  task: TaskSchemaEntry,
+  completed: boolean,
+  value: Json | undefined
+): ChecklistState {
+  const taskSchema = attempt.challenge_definitions.task_schema as unknown as TaskSchemaEntry[];
+  const withoutTask = checklist.completions.filter((c) => c.task_id !== task.task_id);
+  const completions = completed
+    ? [
+        ...withoutTask,
+        {
+          id: `local-${task.task_id}`,
+          daily_log_id: checklist.log.id,
+          task_id: task.task_id,
+          value: (value ?? null) as never,
+          notes: null,
+          completed_at: new Date().toISOString(),
+        },
+      ]
+    : withoutTask;
+
+  const required = requiredDailyTasks(taskSchema);
+  const allComplete = required.every((t) => completions.some((c) => c.task_id === t.task_id));
+
+  return { ...checklist, completions, log: { ...checklist.log, all_tasks_complete: allComplete } };
 }
 
 function OnboardingView({
@@ -318,6 +463,10 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
+    paddingHorizontal: Spacing.four,
+  },
+  centeredText: {
+    textAlign: 'center',
   },
   scrollContent: {
     flexGrow: 1,
@@ -333,6 +482,10 @@ const styles = StyleSheet.create({
   },
   header: {
     gap: Spacing.one,
+  },
+  offlineBanner: {
+    padding: Spacing.three,
+    borderRadius: Spacing.three,
   },
   streakBanner: {
     padding: Spacing.four,
