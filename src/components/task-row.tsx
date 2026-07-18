@@ -1,0 +1,150 @@
+import { useState } from 'react';
+import { Pressable, StyleSheet } from 'react-native';
+
+import { ThemedText } from '@/components/themed-text';
+import { ThemedTextInput } from '@/components/themed-text-input';
+import { ThemedView } from '@/components/themed-view';
+import { Spacing } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
+import { TaskCompletion } from '@/lib/challenges';
+import { TaskSchemaEntry } from '@/types/challenge';
+
+type TaskRowProps = {
+  task: TaskSchemaEntry;
+  completion?: TaskCompletion;
+  streak?: number;
+  busy?: boolean;
+  onToggle: (completed: boolean, amount?: number) => void;
+  onNotesSubmit: (notes: string) => void;
+  onPhotoPress?: () => void;
+};
+
+function targetLabel(task: TaskSchemaEntry) {
+  if (task.kind === 'checkbox') return null;
+  return `Target: ${task.target_value} ${task.unit}`;
+}
+
+export function TaskRow({
+  task,
+  completion,
+  streak,
+  busy,
+  onToggle,
+  onNotesSubmit,
+  onPhotoPress,
+}: TaskRowProps) {
+  const theme = useTheme();
+  const isComplete = !!completion;
+  const isPhotoTask = task.task_id === 'photo';
+  const [amountText, setAmountText] = useState(
+    completion?.value && typeof completion.value === 'object' && completion.value !== null
+      ? String((completion.value as { amount?: number }).amount ?? '')
+      : ''
+  );
+  const [notes, setNotes] = useState(completion?.notes ?? '');
+
+  function handlePress() {
+    if (busy) return;
+    if (isPhotoTask) {
+      onPhotoPress?.();
+      return;
+    }
+    if (task.kind === 'checkbox') {
+      onToggle(!isComplete);
+      return;
+    }
+    // counter/duration: tapping the indicator toggles using the target value
+    // by default; the amount field lets them override what they actually did.
+    const amount = amountText ? Number(amountText) : task.target_value;
+    onToggle(!isComplete, amount);
+  }
+
+  return (
+    <ThemedView type="backgroundElement" style={styles.row}>
+      <Pressable
+        onPress={handlePress}
+        disabled={busy}
+        style={styles.mainRow}
+        accessibilityRole="checkbox"
+        accessibilityState={{ checked: isComplete }}>
+        <ThemedView
+          style={[
+            styles.indicator,
+            {
+              borderColor: theme.textSecondary,
+              backgroundColor: isComplete ? theme.text : 'transparent',
+            },
+          ]}
+        />
+        <ThemedView style={styles.labelColumn}>
+          <ThemedText type="default">{task.label}</ThemedText>
+          {targetLabel(task) && (
+            <ThemedText type="small" themeColor="textSecondary">
+              {targetLabel(task)}
+            </ThemedText>
+          )}
+          {isPhotoTask && isComplete && (
+            <ThemedText type="small" themeColor="textSecondary">
+              Photo saved
+            </ThemedText>
+          )}
+        </ThemedView>
+        {!!streak && streak > 0 && <ThemedText type="smallBold">🔥{streak}</ThemedText>}
+      </Pressable>
+
+      {task.kind !== 'checkbox' && (
+        <ThemedTextInput
+          placeholder={`Amount (${task.unit})`}
+          keyboardType="numeric"
+          value={amountText}
+          onChangeText={setAmountText}
+          onBlur={() => {
+            if (isComplete && amountText) onToggle(true, Number(amountText));
+          }}
+          style={styles.amountInput}
+        />
+      )}
+
+      {task.allow_notes && (
+        <ThemedTextInput
+          placeholder="Add a note (optional)"
+          value={notes}
+          onChangeText={setNotes}
+          onBlur={() => {
+            if (notes !== (completion?.notes ?? '')) onNotesSubmit(notes);
+          }}
+          style={styles.notesInput}
+        />
+      )}
+    </ThemedView>
+  );
+}
+
+const styles = StyleSheet.create({
+  row: {
+    borderRadius: Spacing.three,
+    padding: Spacing.three,
+    gap: Spacing.two,
+  },
+  mainRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.three,
+  },
+  indicator: {
+    width: 24,
+    height: 24,
+    borderRadius: Spacing.two,
+    borderWidth: 2,
+  },
+  labelColumn: {
+    flex: 1,
+    gap: Spacing.half,
+  },
+  amountInput: {
+    marginLeft: 24 + Spacing.three,
+  },
+  notesInput: {
+    marginLeft: 24 + Spacing.three,
+  },
+});

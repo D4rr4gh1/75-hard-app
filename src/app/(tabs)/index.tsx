@@ -1,98 +1,320 @@
-import * as Device from 'expo-device';
-import { Platform, StyleSheet } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
+import { useCallback, useEffect, useState } from 'react';
+import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { AnimatedIcon } from '@/components/animated-icon';
-import { HintRow } from '@/components/hint-row';
+import { Button } from '@/components/button';
+import { TaskRow } from '@/components/task-row';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { WebBadge } from '@/components/web-badge';
 import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
+import { useAuth } from '@/lib/auth-context';
+import {
+  ChallengeAttempt,
+  ChallengeDefinition,
+  ChecklistState,
+  getActiveAttempt,
+  getPresetDefinitions,
+  loadTodayChecklist,
+  restartAttempt,
+  setTaskCompletion,
+  setTaskNotes,
+  startAttempt,
+  uploadProgressPhoto,
+} from '@/lib/challenges';
+import { dayNumber } from '@/lib/date';
+import { TaskSchemaEntry } from '@/types/challenge';
 
-function getDevMenuHint() {
-  if (Platform.OS === 'web') {
-    return <ThemedText type="small">use browser devtools</ThemedText>;
+type Attempt = ChallengeAttempt & { challenge_definitions: ChallengeDefinition };
+
+export default function HomeScreen() {
+  const { session } = useAuth();
+  const userId = session?.user.id;
+
+  const [loading, setLoading] = useState(true);
+  const [presets, setPresets] = useState<ChallengeDefinition[]>([]);
+  const [attempt, setAttempt] = useState<Attempt | null>(null);
+  const [checklist, setChecklist] = useState<ChecklistState | null>(null);
+  const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const refresh = useCallback(async () => {
+    if (!userId) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const activeAttempt = await getActiveAttempt(userId);
+      setAttempt(activeAttempt);
+
+      if (!activeAttempt) {
+        setPresets(await getPresetDefinitions());
+        setChecklist(null);
+      } else {
+        const taskSchema = activeAttempt.challenge_definitions.task_schema as unknown as TaskSchemaEntry[];
+        setChecklist(await loadTodayChecklist(activeAttempt, taskSchema));
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoading(false);
+    }
+  }, [userId]);
+
+  useEffect(() => {
+    refresh();
+  }, [refresh]);
+
+  async function handleStart(definitionId: string) {
+    if (!userId) return;
+    setLoading(true);
+    try {
+      await startAttempt(userId, definitionId);
+      await refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setLoading(false);
+    }
   }
-  if (Device.isDevice) {
+
+  async function handleRestart() {
+    if (!attempt) return;
+    setLoading(true);
+    try {
+      await restartAttempt(attempt);
+      await refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setLoading(false);
+    }
+  }
+
+  async function handleToggle(task: TaskSchemaEntry, completed: boolean, amount?: number) {
+    if (!attempt || !checklist) return;
+    setBusyTaskId(task.task_id);
+    try {
+      const value = task.kind === 'checkbox' ? undefined : { amount: amount ?? task.target_value };
+      await setTaskCompletion({
+        attempt,
+        log: checklist.log,
+        taskSchema: attempt.challenge_definitions.task_schema as unknown as TaskSchemaEntry[],
+        taskId: task.task_id,
+        completed,
+        value,
+      });
+      await refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusyTaskId(null);
+    }
+  }
+
+  async function handleNotes(taskId: string, notes: string) {
+    if (!checklist) return;
+    try {
+      await setTaskNotes(checklist.log.id, taskId, notes);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  async function handlePhotoPress(task: TaskSchemaEntry) {
+    if (!attempt || !checklist || !userId) return;
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      setError('Photo library permission is required to add a progress photo.');
+      return;
+    }
+
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      quality: 0.7,
+    });
+    if (result.canceled) return;
+
+    const asset = result.assets[0];
+    setBusyTaskId(task.task_id);
+    try {
+      const fileExt = asset.fileName?.split('.').pop() ?? 'jpg';
+      await uploadProgressPhoto({
+        userId,
+        attemptId: attempt.id,
+        logId: checklist.log.id,
+        uri: asset.uri,
+        contentType: asset.mimeType ?? 'image/jpeg',
+        fileExt,
+      });
+      await setTaskCompletion({
+        attempt,
+        log: checklist.log,
+        taskSchema: attempt.challenge_definitions.task_schema as unknown as TaskSchemaEntry[],
+        taskId: task.task_id,
+        completed: true,
+      });
+      await refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusyTaskId(null);
+    }
+  }
+
+  if (loading) {
     return (
-      <ThemedText type="small">
-        shake device or press <ThemedText type="code">m</ThemedText> in terminal
-      </ThemedText>
+      <ThemedView style={styles.centered}>
+        <ActivityIndicator />
+      </ThemedView>
     );
   }
-  const shortcut = Platform.OS === 'android' ? 'cmd+m (or ctrl+m)' : 'cmd+d';
+
+  if (!attempt) {
+    return <OnboardingView presets={presets} onStart={handleStart} error={error} />;
+  }
+
+  const taskSchema = attempt.challenge_definitions.task_schema as unknown as TaskSchemaEntry[];
+  const today = dayNumber(attempt.start_date, checklist?.log.log_date ?? attempt.start_date);
+
   return (
-    <ThemedText type="small">
-      press <ThemedText type="code">{shortcut}</ThemedText>
-    </ThemedText>
+    <ScrollView contentContainerStyle={styles.scrollContent}>
+      <SafeAreaView style={styles.safeArea}>
+        <ThemedView style={styles.header}>
+          <ThemedText type="subtitle">{attempt.challenge_definitions.name}</ThemedText>
+          <ThemedText themeColor="textSecondary">
+            Day {today} of {attempt.challenge_definitions.duration_days}
+          </ThemedText>
+          <ThemedText type="smallBold">🔥 {attempt.current_day_streak} day streak</ThemedText>
+        </ThemedView>
+
+        {checklist?.streakJustBroke && (
+          <ThemedView type="backgroundElement" style={styles.streakBanner}>
+            <ThemedText type="smallBold">Your streak broke — you missed a day.</ThemedText>
+            <ThemedText type="small" themeColor="textSecondary">
+              You can keep going from where you are, or restart {attempt.challenge_definitions.name} from
+              Day 1.
+            </ThemedText>
+            <Button title="Restart from Day 1" variant="secondary" onPress={handleRestart} />
+          </ThemedView>
+        )}
+
+        {error && (
+          <ThemedText type="small" style={styles.error}>
+            {error}
+          </ThemedText>
+        )}
+
+        <ThemedView style={styles.taskList}>
+          {taskSchema.map((task) => {
+            const completion = checklist?.completions.find((c) => c.task_id === task.task_id);
+            const streak = checklist?.taskStreaks.find((s) => s.task_id === task.task_id)?.current_streak;
+            return (
+              <TaskRow
+                key={task.task_id}
+                task={task}
+                completion={completion}
+                streak={streak}
+                busy={busyTaskId === task.task_id}
+                onToggle={(completed, amount) => handleToggle(task, completed, amount)}
+                onNotesSubmit={(notes) => handleNotes(task.task_id, notes)}
+                onPhotoPress={() => handlePhotoPress(task)}
+              />
+            );
+          })}
+        </ThemedView>
+      </SafeAreaView>
+    </ScrollView>
   );
 }
 
-export default function HomeScreen() {
+function OnboardingView({
+  presets,
+  onStart,
+  error,
+}: {
+  presets: ChallengeDefinition[];
+  onStart: (definitionId: string) => void;
+  error: string | null;
+}) {
   return (
-    <ThemedView style={styles.container}>
+    <ScrollView contentContainerStyle={styles.scrollContent}>
       <SafeAreaView style={styles.safeArea}>
-        <ThemedView style={styles.heroSection}>
-          <AnimatedIcon />
-          <ThemedText type="title" style={styles.title}>
-            Welcome to&nbsp;Expo
-          </ThemedText>
-        </ThemedView>
-
-        <ThemedText type="code" style={styles.code}>
-          get started
+        <ThemedText type="title" style={styles.onboardingTitle}>
+          Pick your challenge
+        </ThemedText>
+        <ThemedText themeColor="textSecondary">
+          Choose a preset to start today. Everyone in a group can be on their own day count.
         </ThemedText>
 
-        <ThemedView type="backgroundElement" style={styles.stepContainer}>
-          <HintRow
-            title="Try editing"
-            hint={<ThemedText type="code">src/app/index.tsx</ThemedText>}
-          />
-          <HintRow title="Dev tools" hint={getDevMenuHint()} />
-          <HintRow
-            title="Fresh start"
-            hint={<ThemedText type="code">npm run reset-project</ThemedText>}
-          />
-        </ThemedView>
+        {error && (
+          <ThemedText type="small" style={styles.error}>
+            {error}
+          </ThemedText>
+        )}
 
-        {Platform.OS === 'web' && <WebBadge />}
+        <ThemedView style={styles.presetList}>
+          {presets.map((preset) => (
+            <Pressable key={preset.id} onPress={() => onStart(preset.id)}>
+              <ThemedView type="backgroundElement" style={styles.presetCard}>
+                <ThemedText type="subtitle">{preset.name}</ThemedText>
+                <ThemedText themeColor="textSecondary">{preset.duration_days} days</ThemedText>
+              </ThemedView>
+            </Pressable>
+          ))}
+
+          <ThemedView type="backgroundElement" style={[styles.presetCard, styles.presetCardDisabled]}>
+            <ThemedText type="subtitle">Custom challenge</ThemedText>
+            <ThemedText themeColor="textSecondary">Coming soon</ThemedText>
+          </ThemedView>
+        </ThemedView>
       </SafeAreaView>
-    </ThemedView>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  centered: {
     flex: 1,
+    alignItems: 'center',
     justifyContent: 'center',
-    flexDirection: 'row',
+  },
+  scrollContent: {
+    flexGrow: 1,
+    alignItems: 'center',
   },
   safeArea: {
-    flex: 1,
-    paddingHorizontal: Spacing.four,
-    alignItems: 'center',
-    gap: Spacing.three,
-    paddingBottom: BottomTabInset + Spacing.three,
+    width: '100%',
     maxWidth: MaxContentWidth,
-  },
-  heroSection: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    flex: 1,
     paddingHorizontal: Spacing.four,
+    paddingTop: Platform.select({ web: Spacing.six, default: Spacing.four }),
+    paddingBottom: BottomTabInset + Spacing.four,
     gap: Spacing.four,
   },
-  title: {
-    textAlign: 'center',
+  header: {
+    gap: Spacing.one,
   },
-  code: {
-    textTransform: 'uppercase',
+  streakBanner: {
+    padding: Spacing.four,
+    borderRadius: Spacing.three,
+    gap: Spacing.two,
   },
-  stepContainer: {
+  taskList: {
     gap: Spacing.three,
-    alignSelf: 'stretch',
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.four,
-    borderRadius: Spacing.four,
+  },
+  error: {
+    color: '#e5484d',
+  },
+  onboardingTitle: {
+    marginBottom: Spacing.one,
+  },
+  presetList: {
+    gap: Spacing.three,
+    marginTop: Spacing.three,
+  },
+  presetCard: {
+    padding: Spacing.four,
+    borderRadius: Spacing.three,
+    gap: Spacing.one,
+  },
+  presetCardDisabled: {
+    opacity: 0.5,
   },
 });

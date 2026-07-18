@@ -1,0 +1,302 @@
+import { Database, Json } from '@/lib/database.types';
+import { addDays, todayISODate } from '@/lib/date';
+import { supabase } from '@/lib/supabase';
+import { requiredDailyTasks, TaskSchemaEntry } from '@/types/challenge';
+
+export type ChallengeDefinition = Database['public']['Tables']['challenge_definitions']['Row'];
+export type ChallengeAttempt = Database['public']['Tables']['challenge_attempts']['Row'];
+export type DailyLog = Database['public']['Tables']['daily_logs']['Row'];
+export type TaskCompletion = Database['public']['Tables']['task_completions']['Row'];
+export type TaskStreak = Database['public']['Tables']['task_streaks']['Row'];
+
+export async function getPresetDefinitions(): Promise<ChallengeDefinition[]> {
+  const { data, error } = await supabase
+    .from('challenge_definitions')
+    .select('*')
+    .is('owner_user_id', null)
+    .order('type');
+  if (error) throw error;
+  return data;
+}
+
+export async function getActiveAttempt(
+  userId: string
+): Promise<(ChallengeAttempt & { challenge_definitions: ChallengeDefinition }) | null> {
+  const { data, error } = await supabase
+    .from('challenge_attempts')
+    .select('*, challenge_definitions(*)')
+    .eq('user_id', userId)
+    .eq('status', 'active')
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) throw error;
+  return data;
+}
+
+export async function startAttempt(
+  userId: string,
+  definitionId: string,
+  startDate: string = todayISODate()
+): Promise<ChallengeAttempt> {
+  const { data, error } = await supabase
+    .from('challenge_attempts')
+    .insert({ user_id: userId, challenge_definition_id: definitionId, start_date: startDate })
+    .select()
+    .single();
+  if (error) throw error;
+  return data;
+}
+
+export async function restartAttempt(attempt: ChallengeAttempt): Promise<ChallengeAttempt> {
+  const { error } = await supabase
+    .from('challenge_attempts')
+    .update({ status: 'broken' })
+    .eq('id', attempt.id);
+  if (error) throw error;
+  return startAttempt(attempt.user_id, attempt.challenge_definition_id);
+}
+
+export type ChecklistState = {
+  log: DailyLog;
+  completions: TaskCompletion[];
+  taskStreaks: TaskStreak[];
+  streakJustBroke: boolean;
+};
+
+/**
+ * Loads (or creates) today's daily log for an attempt. On a day's first
+ * visit, checks whether yesterday went uncompleted and — per design spec
+ * §5 — breaks the streak automatically but leaves restarting the attempt
+ * to the user (via `streakJustBroke`), rather than forcing a hard reset.
+ */
+export async function loadTodayChecklist(
+  attempt: ChallengeAttempt,
+  taskSchema: TaskSchemaEntry[]
+): Promise<ChecklistState> {
+  const today = todayISODate();
+
+  const { data: existingLog, error: fetchError } = await supabase
+    .from('daily_logs')
+    .select('*')
+    .eq('attempt_id', attempt.id)
+    .eq('log_date', today)
+    .maybeSingle();
+  if (fetchError) throw fetchError;
+
+  let log = existingLog;
+  let streakJustBroke = false;
+
+  if (!log) {
+    const isFirstDay = attempt.start_date === today;
+
+    if (!isFirstDay) {
+      streakJustBroke = await breakStreakIfDayWasMissed(attempt, today);
+    }
+
+    const { data: createdLog, error: insertError } = await supabase
+      .from('daily_logs')
+      .insert({ attempt_id: attempt.id, log_date: today })
+      .select()
+      .single();
+    if (insertError) throw insertError;
+    log = createdLog;
+  }
+
+  const [{ data: completions, error: completionsError }, { data: taskStreaks, error: streaksError }] =
+    await Promise.all([
+      supabase.from('task_completions').select('*').eq('daily_log_id', log.id),
+      supabase.from('task_streaks').select('*').eq('attempt_id', attempt.id),
+    ]);
+  if (completionsError) throw completionsError;
+  if (streaksError) throw streaksError;
+
+  return { log, completions: completions ?? [], taskStreaks: taskStreaks ?? [], streakJustBroke };
+}
+
+async function breakStreakIfDayWasMissed(attempt: ChallengeAttempt, today: string): Promise<boolean> {
+  const yesterday = addDays(today, -1);
+
+  const { data: yesterdayLog, error: yesterdayLogError } = await supabase
+    .from('daily_logs')
+    .select('*')
+    .eq('attempt_id', attempt.id)
+    .eq('log_date', yesterday)
+    .maybeSingle();
+  if (yesterdayLogError) throw yesterdayLogError;
+
+  const dayWasMissed = !yesterdayLog || !yesterdayLog.all_tasks_complete;
+
+  let broke = false;
+  if (dayWasMissed && attempt.current_day_streak > 0) {
+    broke = true;
+    const { error } = await supabase
+      .from('challenge_attempts')
+      .update({ current_day_streak: 0 })
+      .eq('id', attempt.id);
+    if (error) throw error;
+    attempt.current_day_streak = 0;
+  }
+
+  const { data: streaks, error: streaksError } = await supabase
+    .from('task_streaks')
+    .select('*')
+    .eq('attempt_id', attempt.id)
+    .gt('current_streak', 0);
+  if (streaksError) throw streaksError;
+
+  const { data: yesterdayCompletions } = yesterdayLog
+    ? await supabase.from('task_completions').select('task_id').eq('daily_log_id', yesterdayLog.id)
+    : { data: [] as { task_id: string }[] };
+
+  const completedYesterday = new Set((yesterdayCompletions ?? []).map((c) => c.task_id));
+  const toReset = (streaks ?? []).filter((s) => !completedYesterday.has(s.task_id));
+
+  await Promise.all(
+    toReset.map((s) =>
+      supabase
+        .from('task_streaks')
+        .update({ current_streak: 0 })
+        .eq('attempt_id', attempt.id)
+        .eq('task_id', s.task_id)
+    )
+  );
+
+  return broke;
+}
+
+async function updateTaskStreak(attempt: ChallengeAttempt, taskId: string, completed: boolean) {
+  const { data: existing, error } = await supabase
+    .from('task_streaks')
+    .select('*')
+    .eq('attempt_id', attempt.id)
+    .eq('task_id', taskId)
+    .maybeSingle();
+  if (error) throw error;
+
+  const current = existing?.current_streak ?? 0;
+  const longest = existing?.longest_streak ?? 0;
+  const nextCurrent = completed ? current + 1 : Math.max(0, current - 1);
+  const nextLongest = Math.max(longest, nextCurrent);
+
+  const { error: upsertError } = await supabase
+    .from('task_streaks')
+    .upsert(
+      { attempt_id: attempt.id, task_id: taskId, current_streak: nextCurrent, longest_streak: nextLongest },
+      { onConflict: 'attempt_id,task_id' }
+    );
+  if (upsertError) throw upsertError;
+}
+
+async function recomputeDayCompletion(
+  attempt: ChallengeAttempt,
+  log: DailyLog,
+  taskSchema: TaskSchemaEntry[]
+): Promise<DailyLog> {
+  const required = requiredDailyTasks(taskSchema);
+  const { data: completions, error } = await supabase
+    .from('task_completions')
+    .select('task_id')
+    .eq('daily_log_id', log.id);
+  if (error) throw error;
+
+  const completedIds = new Set((completions ?? []).map((c) => c.task_id));
+  const allComplete = required.every((task) => completedIds.has(task.task_id));
+
+  if (allComplete === log.all_tasks_complete) {
+    return { ...log, all_tasks_complete: allComplete };
+  }
+
+  const { error: logError } = await supabase
+    .from('daily_logs')
+    .update({ all_tasks_complete: allComplete })
+    .eq('id', log.id);
+  if (logError) throw logError;
+
+  const nextCurrent = allComplete
+    ? attempt.current_day_streak + 1
+    : Math.max(0, attempt.current_day_streak - 1);
+  const nextLongest = Math.max(attempt.longest_day_streak, nextCurrent);
+
+  const { error: attemptError } = await supabase
+    .from('challenge_attempts')
+    .update({ current_day_streak: nextCurrent, longest_day_streak: nextLongest })
+    .eq('id', attempt.id);
+  if (attemptError) throw attemptError;
+
+  attempt.current_day_streak = nextCurrent;
+  attempt.longest_day_streak = nextLongest;
+
+  return { ...log, all_tasks_complete: allComplete };
+}
+
+export async function setTaskCompletion(params: {
+  attempt: ChallengeAttempt;
+  log: DailyLog;
+  taskSchema: TaskSchemaEntry[];
+  taskId: string;
+  completed: boolean;
+  value?: Json;
+  notes?: string | null;
+}): Promise<DailyLog> {
+  const { attempt, log, taskSchema, taskId, completed, value, notes } = params;
+
+  if (completed) {
+    const { error } = await supabase
+      .from('task_completions')
+      .upsert(
+        { daily_log_id: log.id, task_id: taskId, value: value ?? null, notes: notes ?? null },
+        { onConflict: 'daily_log_id,task_id' }
+      );
+    if (error) throw error;
+  } else {
+    const { error } = await supabase
+      .from('task_completions')
+      .delete()
+      .eq('daily_log_id', log.id)
+      .eq('task_id', taskId);
+    if (error) throw error;
+  }
+
+  await updateTaskStreak(attempt, taskId, completed);
+  return recomputeDayCompletion(attempt, log, taskSchema);
+}
+
+export async function setTaskNotes(logId: string, taskId: string, notes: string) {
+  const { error } = await supabase
+    .from('task_completions')
+    .update({ notes })
+    .eq('daily_log_id', logId)
+    .eq('task_id', taskId);
+  if (error) throw error;
+}
+
+export async function uploadProgressPhoto(params: {
+  userId: string;
+  attemptId: string;
+  logId: string;
+  uri: string;
+  contentType: string;
+  fileExt: string;
+}): Promise<string> {
+  const { userId, attemptId, logId, uri, contentType, fileExt } = params;
+  const path = `${userId}/${todayISODate()}-${logId}.${fileExt}`;
+
+  const response = await fetch(uri);
+  const arrayBuffer = await response.arrayBuffer();
+
+  const { error: uploadError } = await supabase.storage
+    .from('progress-photos')
+    .upload(path, arrayBuffer, { contentType, upsert: true });
+  if (uploadError) throw uploadError;
+
+  const { error: insertError } = await supabase
+    .from('progress_photos')
+    .upsert(
+      { user_id: userId, attempt_id: attemptId, daily_log_id: logId, photo_path: path },
+      { onConflict: 'daily_log_id' }
+    );
+  if (insertError) throw insertError;
+
+  return path;
+}

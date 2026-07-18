@@ -446,7 +446,7 @@ export type Database = {
           {
             foreignKeyName: "progress_photos_daily_log_id_fkey"
             columns: ["daily_log_id"]
-            isOneToOne: false
+            isOneToOne: true
             referencedRelation: "daily_logs"
             referencedColumns: ["id"]
           },
