@@ -4,6 +4,7 @@ import { Platform, Pressable, ScrollView, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/button';
+import { Card } from '@/components/card';
 import { GroupPicker } from '@/components/group-picker';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedTextInput } from '@/components/themed-text-input';
@@ -117,7 +118,7 @@ export default function CustomChallengeScreen() {
     <ScrollView contentContainerStyle={styles.scrollContent}>
       <SafeAreaView style={styles.safeArea} edges={['bottom', 'left', 'right']}>
         {error && (
-          <ThemedText type="small" style={styles.error}>
+          <ThemedText type="small" themeColor="danger">
             {error}
           </ThemedText>
         )}
@@ -171,7 +172,7 @@ function TaskDraftEditor({
   onRemove: () => void;
 }) {
   return (
-    <ThemedView type="backgroundElement" style={styles.taskCard}>
+    <Card style={styles.taskCard}>
       <ThemedTextInput
         placeholder="Task label (e.g. Meditate)"
         value={draft.label}
@@ -226,11 +227,11 @@ function TaskDraftEditor({
       </ThemedView>
 
       <Pressable onPress={onRemove}>
-        <ThemedText type="small" style={styles.removeText}>
+        <ThemedText type="small" themeColor="danger" style={styles.removeText}>
           Remove task
         </ThemedText>
       </Pressable>
-    </ThemedView>
+    </Card>
   );
 }
 
@@ -255,7 +256,6 @@ const styles = StyleSheet.create({
   },
   taskCard: {
     padding: Spacing.three,
-    borderRadius: Spacing.three,
     gap: Spacing.two,
   },
   chipRow: {
@@ -276,10 +276,6 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   removeText: {
-    color: '#e5484d',
     alignSelf: 'flex-start',
-  },
-  error: {
-    color: '#e5484d',
   },
 });

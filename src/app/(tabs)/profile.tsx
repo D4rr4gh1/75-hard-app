@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Avatar } from '@/components/avatar';
 import { Button } from '@/components/button';
+import { Card } from '@/components/card';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
@@ -75,7 +76,7 @@ export default function ProfileScreen() {
   if (error || !profile) {
     return (
       <ThemedView style={styles.centered}>
-        <ThemedText type="small" style={styles.error}>
+        <ThemedText type="small" themeColor="danger">
           {error ?? 'Could not load your profile.'}
         </ThemedText>
         <Button title="Sign out" variant="secondary" onPress={() => supabase.auth.signOut()} />
@@ -93,7 +94,7 @@ export default function ProfileScreen() {
         </ThemedView>
 
         {attempt ? (
-          <ThemedView type="backgroundElement" style={styles.statsCard}>
+          <Card style={styles.statsCard}>
             <ThemedText type="smallBold">{attempt.challenge_definitions.name}</ThemedText>
             <ThemedView style={styles.statsRow}>
               <Stat
@@ -103,15 +104,15 @@ export default function ProfileScreen() {
               <Stat label="Current streak" value={`🔥 ${attempt.current_day_streak}`} />
               <Stat label="Longest streak" value={`${attempt.longest_day_streak}`} />
             </ThemedView>
-          </ThemedView>
+          </Card>
         ) : (
-          <ThemedView type="backgroundElement" style={styles.statsCard}>
+          <Card style={styles.statsCard}>
             <ThemedText themeColor="textSecondary">No active challenge yet.</ThemedText>
-          </ThemedView>
+          </Card>
         )}
 
         {error && (
-          <ThemedText type="small" style={styles.error}>
+          <ThemedText type="small" themeColor="danger">
             {error}
           </ThemedText>
         )}
@@ -121,12 +122,12 @@ export default function ProfileScreen() {
             INVITE A FRIEND
           </ThemedText>
           {inviteCode ? (
-            <ThemedView type="backgroundElement" style={styles.inviteCard}>
+            <Card style={styles.inviteCard}>
               <ThemedText type="subtitle">{inviteCode}</ThemedText>
               <ThemedText type="small" themeColor="textSecondary">
                 Share this code — it's good for one signup.
               </ThemedText>
-            </ThemedView>
+            </Card>
           ) : (
             <Button title="Generate invite code" variant="secondary" loading={generatingCode} onPress={handleGenerateCode} />
           )}
@@ -194,7 +195,6 @@ const styles = StyleSheet.create({
   },
   statsCard: {
     padding: Spacing.four,
-    borderRadius: Spacing.three,
     gap: Spacing.three,
   },
   statsRow: {
@@ -205,15 +205,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.half,
   },
-  error: {
-    color: '#e5484d',
-  },
   section: {
     gap: Spacing.two,
   },
   inviteCard: {
     padding: Spacing.four,
-    borderRadius: Spacing.three,
     gap: Spacing.half,
     alignItems: 'center',
   },

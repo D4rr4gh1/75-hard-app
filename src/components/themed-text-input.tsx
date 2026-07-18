@@ -11,7 +11,7 @@ export function ThemedTextInput({ style, ...rest }: TextInputProps) {
       placeholderTextColor={theme.textSecondary}
       style={[
         styles.input,
-        { backgroundColor: theme.backgroundElement, color: theme.text },
+        { backgroundColor: theme.backgroundElement, color: theme.text, borderColor: theme.border },
         style,
       ]}
       {...rest}
@@ -22,6 +22,7 @@ export function ThemedTextInput({ style, ...rest }: TextInputProps) {
 const styles = StyleSheet.create({
   input: {
     borderRadius: Spacing.two,
+    borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: Spacing.three,
     paddingVertical: Spacing.three,
     fontSize: 16,

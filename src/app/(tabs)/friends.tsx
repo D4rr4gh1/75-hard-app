@@ -126,7 +126,7 @@ export default function FriendsScreen() {
         </ThemedText>
 
         {error && (
-          <ThemedText type="small" style={styles.error}>
+          <ThemedText type="small" themeColor="danger">
             {error}
           </ThemedText>
         )}
@@ -304,8 +304,5 @@ const styles = StyleSheet.create({
   smallButton: {
     paddingVertical: Spacing.two,
     paddingHorizontal: Spacing.three,
-  },
-  error: {
-    color: '#e5484d',
   },
 });

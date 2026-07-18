@@ -53,7 +53,7 @@ export default function LoginScreen() {
             />
 
             {error && (
-              <ThemedText type="small" themeColor="text" style={styles.error}>
+              <ThemedText type="small" themeColor="danger">
                 {error}
               </ThemedText>
             )}
@@ -94,9 +94,6 @@ const styles = StyleSheet.create({
   form: {
     gap: Spacing.three,
     marginTop: Spacing.five,
-  },
-  error: {
-    color: '#e5484d',
   },
   link: {
     marginTop: Spacing.five,

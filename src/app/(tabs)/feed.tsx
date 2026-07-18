@@ -5,6 +5,7 @@ import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet } from '
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Avatar } from '@/components/avatar';
+import { Card } from '@/components/card';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
@@ -133,7 +134,7 @@ export default function FeedScreen() {
         )}
 
         {error && (
-          <ThemedText type="small" style={styles.error}>
+          <ThemedText type="small" themeColor="danger">
             {error}
           </ThemedText>
         )}
@@ -145,7 +146,7 @@ export default function FeedScreen() {
         ) : (
           <ThemedView style={styles.list}>
             {events.map((event) => (
-              <ThemedView key={event.id} type="backgroundElement" style={styles.card}>
+              <Card key={event.id} style={styles.card}>
                 <ThemedView style={styles.cardHeader}>
                   <Avatar
                     uri={event.actor.avatar_url}
@@ -168,7 +169,7 @@ export default function FeedScreen() {
                       Add them as a friend to see this photo.
                     </ThemedText>
                   ))}
-              </ThemedView>
+              </Card>
             ))}
           </ThemedView>
         )}
@@ -215,7 +216,6 @@ const styles = StyleSheet.create({
   },
   card: {
     padding: Spacing.three,
-    borderRadius: Spacing.three,
     gap: Spacing.three,
   },
   cardHeader: {
@@ -231,8 +231,5 @@ const styles = StyleSheet.create({
     width: '100%',
     aspectRatio: 4 / 5,
     borderRadius: Spacing.two,
-  },
-  error: {
-    color: '#e5484d',
   },
 });

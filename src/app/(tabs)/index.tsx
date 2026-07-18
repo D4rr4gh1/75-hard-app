@@ -5,6 +5,7 @@ import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet } from '
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/button';
+import { Card } from '@/components/card';
 import { GroupPicker } from '@/components/group-picker';
 import { TaskRow } from '@/components/task-row';
 import { ThemedText } from '@/components/themed-text';
@@ -305,29 +306,29 @@ export default function HomeScreen() {
         </ThemedView>
 
         {!isOnline && (
-          <ThemedView type="backgroundElement" style={styles.offlineBanner}>
+          <Card style={styles.offlineBanner}>
             <ThemedText type="small">You&apos;re offline — changes will sync once you reconnect.</ThemedText>
-          </ThemedView>
+          </Card>
         )}
         {isOnline && pendingCount > 0 && (
-          <ThemedView type="backgroundElement" style={styles.offlineBanner}>
+          <Card style={styles.offlineBanner}>
             <ThemedText type="small">Syncing {pendingCount} change{pendingCount === 1 ? '' : 's'}…</ThemedText>
-          </ThemedView>
+          </Card>
         )}
 
         {checklist?.streakJustBroke && (
-          <ThemedView type="backgroundElement" style={styles.streakBanner}>
+          <Card style={styles.streakBanner}>
             <ThemedText type="smallBold">Your streak broke — you missed a day.</ThemedText>
             <ThemedText type="small" themeColor="textSecondary">
               You can keep going from where you are, or restart {attempt.challenge_definitions.name} from
               Day 1.
             </ThemedText>
             <Button title="Restart from Day 1" variant="secondary" onPress={handleRestart} />
-          </ThemedView>
+          </Card>
         )}
 
         {error && (
-          <ThemedText type="small" style={styles.error}>
+          <ThemedText type="small" themeColor="danger">
             {error}
           </ThemedText>
         )}
@@ -416,7 +417,7 @@ function OnboardingView({
         </ThemedText>
 
         {error && (
-          <ThemedText type="small" style={styles.error}>
+          <ThemedText type="small" themeColor="danger">
             {error}
           </ThemedText>
         )}
@@ -424,21 +425,21 @@ function OnboardingView({
         <ThemedView style={styles.presetList}>
           {presets.map((preset) => (
             <Pressable key={preset.id} onPress={() => setSelectedDefinitionId(preset.id)}>
-              <ThemedView
+              <Card
                 type={selectedDefinitionId === preset.id ? 'backgroundSelected' : 'backgroundElement'}
                 style={styles.presetCard}>
                 <ThemedText type="subtitle">{preset.name}</ThemedText>
                 <ThemedText themeColor="textSecondary">{preset.duration_days} days</ThemedText>
-              </ThemedView>
+              </Card>
             </Pressable>
           ))}
 
           <Link href="/custom-challenge" asChild>
             <Pressable>
-              <ThemedView type="backgroundElement" style={styles.presetCard}>
+              <Card style={styles.presetCard}>
                 <ThemedText type="subtitle">Custom challenge</ThemedText>
                 <ThemedText themeColor="textSecondary">Build your own task list</ThemedText>
-              </ThemedView>
+              </Card>
             </Pressable>
           </Link>
         </ThemedView>
@@ -485,18 +486,13 @@ const styles = StyleSheet.create({
   },
   offlineBanner: {
     padding: Spacing.three,
-    borderRadius: Spacing.three,
   },
   streakBanner: {
     padding: Spacing.four,
-    borderRadius: Spacing.three,
     gap: Spacing.two,
   },
   taskList: {
     gap: Spacing.three,
-  },
-  error: {
-    color: '#e5484d',
   },
   onboardingTitle: {
     marginBottom: Spacing.one,
@@ -507,7 +503,6 @@ const styles = StyleSheet.create({
   },
   presetCard: {
     padding: Spacing.four,
-    borderRadius: Spacing.three,
     gap: Spacing.one,
   },
 });

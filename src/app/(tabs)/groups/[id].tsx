@@ -4,6 +4,7 @@ import { ActivityIndicator, Platform, ScrollView, StyleSheet } from 'react-nativ
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/button';
+import { Card } from '@/components/card';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedTextInput } from '@/components/themed-text-input';
 import { ThemedView } from '@/components/themed-view';
@@ -112,12 +113,12 @@ export default function GroupDetailScreen() {
       <Stack.Screen options={{ title: group.name }} />
       <SafeAreaView style={styles.safeArea} edges={['bottom', 'left', 'right']}>
         {error && (
-          <ThemedText type="small" style={styles.error}>
+          <ThemedText type="small" themeColor="danger">
             {error}
           </ThemedText>
         )}
 
-        <ThemedView type="backgroundElement" style={styles.inviteCard}>
+        <Card style={styles.inviteCard}>
           <ThemedText type="small" themeColor="textSecondary">
             Invite code
           </ThemedText>
@@ -125,7 +126,7 @@ export default function GroupDetailScreen() {
           <ThemedText type="small" themeColor="textSecondary">
             Share this so friends can join via the Groups tab.
           </ThemedText>
-        </ThemedView>
+        </Card>
 
         {isAdmin && (
           <ThemedView style={styles.section}>
@@ -199,7 +200,6 @@ const styles = StyleSheet.create({
   },
   inviteCard: {
     padding: Spacing.four,
-    borderRadius: Spacing.three,
     gap: Spacing.half,
   },
   section: {
@@ -225,8 +225,5 @@ const styles = StyleSheet.create({
   smallButton: {
     paddingVertical: Spacing.two,
     paddingHorizontal: Spacing.three,
-  },
-  error: {
-    color: '#e5484d',
   },
 });

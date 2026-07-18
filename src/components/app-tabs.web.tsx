@@ -1,101 +1,89 @@
-import {
-  Tabs,
-  TabList,
-  TabTrigger,
-  TabSlot,
-  TabTriggerSlotProps,
-  TabListProps,
-} from 'expo-router/ui';
-import { Pressable, View, StyleSheet } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { Tabs, TabList, TabTrigger, TabSlot, TabTriggerSlotProps } from 'expo-router/ui';
+import { ComponentProps } from 'react';
+import { Pressable, StyleSheet } from 'react-native';
 
-import { ThemedText } from './themed-text';
 import { ThemedView } from './themed-view';
 
 import { MaxContentWidth, Spacing } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
+
+type TabDef = {
+  name: string;
+  href: ComponentProps<typeof TabTrigger>['href'];
+  icon: keyof typeof Ionicons.glyphMap;
+  iconActive: keyof typeof Ionicons.glyphMap;
+};
+
+const TABS: TabDef[] = [
+  { name: 'home', href: '/', icon: 'home-outline', iconActive: 'home' },
+  { name: 'feed', href: '/feed', icon: 'flame-outline', iconActive: 'flame' },
+  { name: 'friends', href: '/friends', icon: 'people-outline', iconActive: 'people' },
+  { name: 'groups', href: '/groups', icon: 'trophy-outline', iconActive: 'trophy' },
+  { name: 'profile', href: '/profile', icon: 'person-circle-outline', iconActive: 'person-circle' },
+];
 
 export default function AppTabs() {
   return (
     <Tabs>
       <TabSlot style={{ height: '100%' }} />
       <TabList asChild>
-        <CustomTabList>
-          <TabTrigger name="home" href="/" asChild>
-            <TabButton>Home</TabButton>
-          </TabTrigger>
-          <TabTrigger name="feed" href="/feed" asChild>
-            <TabButton>Feed</TabButton>
-          </TabTrigger>
-          <TabTrigger name="friends" href="/friends" asChild>
-            <TabButton>Friends</TabButton>
-          </TabTrigger>
-          <TabTrigger name="groups" href="/groups" asChild>
-            <TabButton>Groups</TabButton>
-          </TabTrigger>
-          <TabTrigger name="profile" href="/profile" asChild>
-            <TabButton>Profile</TabButton>
-          </TabTrigger>
-        </CustomTabList>
+        <TabBar>
+          {TABS.map((tab) => (
+            <TabTrigger key={tab.name} name={tab.name} href={tab.href} asChild>
+              <TabIconButton icon={tab.icon} iconActive={tab.iconActive} />
+            </TabTrigger>
+          ))}
+        </TabBar>
       </TabList>
     </Tabs>
   );
 }
 
-export function TabButton({ children, isFocused, ...props }: TabTriggerSlotProps) {
+function TabIconButton({
+  icon,
+  iconActive,
+  isFocused,
+  ...props
+}: TabTriggerSlotProps & { icon: keyof typeof Ionicons.glyphMap; iconActive: keyof typeof Ionicons.glyphMap }) {
+  const theme = useTheme();
   return (
-    <Pressable {...props} style={({ pressed }) => pressed && styles.pressed}>
-      <ThemedView
-        type={isFocused ? 'backgroundSelected' : 'backgroundElement'}
-        style={styles.tabButtonView}>
-        <ThemedText type="small" themeColor={isFocused ? 'text' : 'textSecondary'}>
-          {children}
-        </ThemedText>
-      </ThemedView>
+    <Pressable {...props} style={styles.tabButton} accessibilityRole="tab" accessibilityState={{ selected: isFocused }}>
+      <Ionicons name={isFocused ? iconActive : icon} size={26} color={isFocused ? theme.tint : theme.textSecondary} />
     </Pressable>
   );
 }
 
-export function CustomTabList(props: TabListProps) {
+function TabBar({ children }: { children: React.ReactNode }) {
+  const theme = useTheme();
   return (
-    <View {...props} style={styles.tabListContainer}>
-      <ThemedView type="backgroundElement" style={styles.innerContainer}>
-        <ThemedText type="smallBold" style={styles.brandText}>
-          75HardChallenge
-        </ThemedText>
-
-        {props.children}
-      </ThemedView>
-    </View>
+    <ThemedView style={[styles.bar, { borderTopColor: theme.border }]}>
+      <ThemedView style={styles.barInner}>{children}</ThemedView>
+    </ThemedView>
   );
 }
 
 const styles = StyleSheet.create({
-  tabListContainer: {
+  bar: {
     position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    alignItems: 'center',
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  barInner: {
     width: '100%',
-    padding: Spacing.three,
-    justifyContent: 'center',
-    alignItems: 'center',
-    flexDirection: 'row',
-  },
-  innerContainer: {
-    paddingVertical: Spacing.two,
-    paddingHorizontal: Spacing.five,
-    borderRadius: Spacing.five,
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexGrow: 1,
-    gap: Spacing.two,
     maxWidth: MaxContentWidth,
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    paddingTop: Spacing.two,
+    paddingBottom: Spacing.three,
   },
-  brandText: {
-    marginRight: 'auto',
-  },
-  pressed: {
-    opacity: 0.7,
-  },
-  tabButtonView: {
+  tabButton: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
     paddingVertical: Spacing.one,
-    paddingHorizontal: Spacing.three,
-    borderRadius: Spacing.three,
   },
 });

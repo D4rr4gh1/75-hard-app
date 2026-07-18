@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons';
 import { useState } from 'react';
 import { Pressable, StyleSheet } from 'react-native';
 
@@ -60,7 +61,7 @@ export function TaskRow({
   }
 
   return (
-    <ThemedView type="backgroundElement" style={styles.row}>
+    <ThemedView type="backgroundElement" style={[styles.row, { borderColor: theme.border }]}>
       <Pressable
         onPress={handlePress}
         disabled={busy}
@@ -71,11 +72,12 @@ export function TaskRow({
           style={[
             styles.indicator,
             {
-              borderColor: theme.textSecondary,
-              backgroundColor: isComplete ? theme.text : 'transparent',
+              borderColor: isComplete ? theme.tint : theme.border,
+              backgroundColor: isComplete ? theme.tint : 'transparent',
             },
-          ]}
-        />
+          ]}>
+          {isComplete && <Ionicons name="checkmark" size={16} color="#FFFFFF" />}
+        </ThemedView>
         <ThemedView style={styles.labelColumn}>
           <ThemedText type="default">{task.label}</ThemedText>
           {targetLabel(task) && (
@@ -89,7 +91,11 @@ export function TaskRow({
             </ThemedText>
           )}
         </ThemedView>
-        {!!streak && streak > 0 && <ThemedText type="smallBold">🔥{streak}</ThemedText>}
+        {!!streak && streak > 0 && (
+          <ThemedText type="smallBold" style={{ color: theme.tint }}>
+            🔥{streak}
+          </ThemedText>
+        )}
       </Pressable>
 
       {task.kind !== 'checkbox' && (
@@ -123,6 +129,7 @@ export function TaskRow({
 const styles = StyleSheet.create({
   row: {
     borderRadius: Spacing.three,
+    borderWidth: StyleSheet.hairlineWidth,
     padding: Spacing.three,
     gap: Spacing.two,
   },
@@ -136,6 +143,8 @@ const styles = StyleSheet.create({
     height: 24,
     borderRadius: Spacing.two,
     borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   labelColumn: {
     flex: 1,

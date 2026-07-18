@@ -4,6 +4,7 @@ import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet } from '
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/button';
+import { Card } from '@/components/card';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedTextInput } from '@/components/themed-text-input';
 import { ThemedView } from '@/components/themed-view';
@@ -77,7 +78,7 @@ export default function GroupsListScreen() {
     <ScrollView contentContainerStyle={styles.scrollContent}>
       <SafeAreaView style={styles.safeArea} edges={['bottom', 'left', 'right']}>
         {error && (
-          <ThemedText type="small" style={styles.error}>
+          <ThemedText type="small" themeColor="danger">
             {error}
           </ThemedText>
         )}
@@ -127,14 +128,14 @@ export default function GroupsListScreen() {
               groups.map(({ role, group }) => (
                 <Link key={group.id} href={`/groups/${group.id}`} asChild>
                   <Pressable>
-                    <ThemedView type="backgroundElement" style={styles.groupCard}>
+                    <Card style={styles.groupCard}>
                       <ThemedText type="smallBold">{group.name}</ThemedText>
                       {role === 'admin' && (
                         <ThemedText type="small" themeColor="textSecondary">
                           Admin
                         </ThemedText>
                       )}
-                    </ThemedView>
+                    </Card>
                   </Pressable>
                 </Link>
               ))
@@ -180,9 +181,5 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     padding: Spacing.four,
-    borderRadius: Spacing.three,
-  },
-  error: {
-    color: '#e5484d',
   },
 });

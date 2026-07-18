@@ -27,17 +27,17 @@ export function Button({ title, loading, variant = 'primary', disabled, style, .
       disabled={disabled || loading}
       style={({ pressed }) => [
         styles.button,
-        {
-          backgroundColor: isPrimary ? theme.text : theme.backgroundElement,
-          opacity: pressed || disabled || loading ? 0.7 : 1,
-        },
+        isPrimary
+          ? { backgroundColor: theme.tint }
+          : { backgroundColor: 'transparent', borderWidth: StyleSheet.hairlineWidth, borderColor: theme.border },
+        { opacity: pressed || disabled || loading ? 0.7 : 1 },
         style,
       ]}
       {...rest}>
       {loading ? (
-        <ActivityIndicator color={isPrimary ? theme.background : theme.text} />
+        <ActivityIndicator color={isPrimary ? '#FFFFFF' : theme.text} />
       ) : (
-        <ThemedText type="smallBold" themeColor={isPrimary ? 'background' : 'text'}>
+        <ThemedText type="smallBold" style={isPrimary ? styles.primaryText : { color: theme.text }}>
           {title}
         </ThemedText>
       )}
@@ -49,7 +49,10 @@ const styles = StyleSheet.create({
   button: {
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: Spacing.two,
+    borderRadius: Spacing.three,
     paddingVertical: Spacing.three,
+  },
+  primaryText: {
+    color: '#FFFFFF',
   },
 });

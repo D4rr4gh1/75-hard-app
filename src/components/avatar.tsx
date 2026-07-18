@@ -3,6 +3,7 @@ import { StyleSheet } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
+import { useTheme } from '@/hooks/use-theme';
 
 type AvatarProps = {
   uri?: string | null;
@@ -11,6 +12,7 @@ type AvatarProps = {
 };
 
 export function Avatar({ uri, name, size = 64 }: AvatarProps) {
+  const theme = useTheme();
   const dimensionStyle = { width: size, height: size, borderRadius: size / 2 };
 
   if (uri) {
@@ -21,7 +23,7 @@ export function Avatar({ uri, name, size = 64 }: AvatarProps) {
 
   return (
     <ThemedView type="backgroundElement" style={[styles.fallback, dimensionStyle]}>
-      <ThemedText type="subtitle">{initial}</ThemedText>
+      <ThemedText style={{ color: theme.tint, fontWeight: '800', fontSize: size * 0.42 }}>{initial}</ThemedText>
     </ThemedView>
   );
 }
