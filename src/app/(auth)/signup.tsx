@@ -8,10 +8,17 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedTextInput } from '@/components/themed-text-input';
 import { ThemedView } from '@/components/themed-view';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
+import { checkInviteCode } from '@/lib/invite';
 import { supabase } from '@/lib/supabase';
 
 function friendlyErrorMessage(message: string) {
   if (message.includes('profiles_username_key')) return 'That username is already taken.';
+  // supabase-js treats any 5xx (including our invite-code trigger's
+  // rejection) as a generic network error and discards the real message,
+  // so anything that isn't readable text falls back to something sane.
+  if (!message || message === '{}' || message.startsWith('[object')) {
+    return 'Something went wrong creating your account. Double check your invite code and try again.';
+  }
   return message;
 }
 
@@ -26,13 +33,24 @@ export default function SignupScreen() {
   async function handleSignup() {
     setError(null);
     setLoading(true);
-    const { error: signUpError } = await supabase.auth.signUp({
-      email,
-      password,
-      options: { data: { invite_code: inviteCode.trim(), username: username.trim() } },
-    });
-    setLoading(false);
-    if (signUpError) setError(friendlyErrorMessage(signUpError.message));
+    try {
+      const codeIsValid = await checkInviteCode(inviteCode.trim());
+      if (!codeIsValid) {
+        setError('That invite code is invalid or has already been used.');
+        return;
+      }
+
+      const { error: signUpError } = await supabase.auth.signUp({
+        email,
+        password,
+        options: { data: { invite_code: inviteCode.trim(), username: username.trim() } },
+      });
+      if (signUpError) setError(friendlyErrorMessage(signUpError.message));
+    } catch (e) {
+      setError(e instanceof Error ? friendlyErrorMessage(e.message) : String(e));
+    } finally {
+      setLoading(false);
+    }
   }
 
   return (
