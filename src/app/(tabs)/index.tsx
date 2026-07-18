@@ -58,7 +58,9 @@ export default function HomeScreen() {
         setChecklist(null);
       } else {
         const taskSchema = activeAttempt.challenge_definitions.task_schema as unknown as TaskSchemaEntry[];
-        setChecklist(await loadTodayChecklist(activeAttempt, taskSchema));
+        setChecklist(
+          await loadTodayChecklist(activeAttempt, taskSchema, activeAttempt.challenge_definitions.duration_days)
+        );
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -104,6 +106,8 @@ export default function HomeScreen() {
         attempt,
         log: checklist.log,
         taskSchema: attempt.challenge_definitions.task_schema as unknown as TaskSchemaEntry[],
+        durationDays: attempt.challenge_definitions.duration_days,
+        challengeName: attempt.challenge_definitions.name,
         taskId: task.task_id,
         completed,
         value,
@@ -147,6 +151,7 @@ export default function HomeScreen() {
         userId,
         attemptId: attempt.id,
         logId: checklist.log.id,
+        groupId: attempt.group_id,
         uri: asset.uri,
         contentType: asset.mimeType ?? 'image/jpeg',
         fileExt,
@@ -155,6 +160,8 @@ export default function HomeScreen() {
         attempt,
         log: checklist.log,
         taskSchema: attempt.challenge_definitions.task_schema as unknown as TaskSchemaEntry[],
+        durationDays: attempt.challenge_definitions.duration_days,
+        challengeName: attempt.challenge_definitions.name,
         taskId: task.task_id,
         completed: true,
       });

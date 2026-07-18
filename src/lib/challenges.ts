@@ -1,7 +1,18 @@
 import { Database, Json } from '@/lib/database.types';
-import { addDays, todayISODate } from '@/lib/date';
+import { addDays, dayNumber, todayISODate } from '@/lib/date';
+import { postFeedEvent } from '@/lib/feed';
 import { supabase } from '@/lib/supabase';
 import { requiredDailyTasks, TaskSchemaEntry } from '@/types/challenge';
+
+/** Reached-day milestones to post to the group feed; the final day is
+ * handled separately as a "completed" milestone instead. */
+const DAY_MILESTONES = [1, 25, 50];
+
+function milestoneMessageForDay(day: number, durationDays: number): string | null {
+  if (day === 1) return 'Started the challenge';
+  if (DAY_MILESTONES.includes(day) && day < durationDays) return `Reached Day ${day}`;
+  return null;
+}
 
 export type ChallengeDefinition = Database['public']['Tables']['challenge_definitions']['Row'];
 export type ChallengeAttempt = Database['public']['Tables']['challenge_attempts']['Row'];
@@ -84,7 +95,8 @@ export type ChecklistState = {
  */
 export async function loadTodayChecklist(
   attempt: ChallengeAttempt,
-  taskSchema: TaskSchemaEntry[]
+  taskSchema: TaskSchemaEntry[],
+  durationDays: number
 ): Promise<ChecklistState> {
   const today = todayISODate();
 
@@ -113,6 +125,18 @@ export async function loadTodayChecklist(
       .single();
     if (insertError) throw insertError;
     log = createdLog;
+
+    if (attempt.group_id) {
+      const message = milestoneMessageForDay(dayNumber(attempt.start_date, today), durationDays);
+      if (message) {
+        await postFeedEvent({
+          actorUserId: attempt.user_id,
+          groupId: attempt.group_id,
+          type: 'milestone',
+          payload: { message },
+        });
+      }
+    }
   }
 
   const [{ data: completions, error: completionsError }, { data: taskStreaks, error: streaksError }] =
@@ -148,6 +172,14 @@ async function breakStreakIfDayWasMissed(attempt: ChallengeAttempt, today: strin
       .eq('id', attempt.id);
     if (error) throw error;
     attempt.current_day_streak = 0;
+
+    if (attempt.group_id) {
+      await postFeedEvent({
+        actorUserId: attempt.user_id,
+        groupId: attempt.group_id,
+        type: 'streak_broken',
+      });
+    }
   }
 
   const { data: streaks, error: streaksError } = await supabase
@@ -203,7 +235,9 @@ async function updateTaskStreak(attempt: ChallengeAttempt, taskId: string, compl
 async function recomputeDayCompletion(
   attempt: ChallengeAttempt,
   log: DailyLog,
-  taskSchema: TaskSchemaEntry[]
+  taskSchema: TaskSchemaEntry[],
+  durationDays: number,
+  challengeName: string
 ): Promise<DailyLog> {
   const required = requiredDailyTasks(taskSchema);
   const { data: completions, error } = await supabase
@@ -239,6 +273,34 @@ async function recomputeDayCompletion(
   attempt.current_day_streak = nextCurrent;
   attempt.longest_day_streak = nextLongest;
 
+  if (allComplete && attempt.group_id) {
+    const day = dayNumber(attempt.start_date, log.log_date);
+    await postFeedEvent({
+      actorUserId: attempt.user_id,
+      groupId: attempt.group_id,
+      type: 'checkin',
+      payload: { day, challenge_name: challengeName },
+      refId: log.id,
+    });
+
+    if (day >= durationDays) {
+      const { error: completeError } = await supabase
+        .from('challenge_attempts')
+        .update({ status: 'completed' })
+        .eq('id', attempt.id);
+      if (completeError) throw completeError;
+      attempt.status = 'completed';
+
+      await postFeedEvent({
+        actorUserId: attempt.user_id,
+        groupId: attempt.group_id,
+        type: 'milestone',
+        payload: { message: `Completed ${challengeName}!` },
+        refId: attempt.id,
+      });
+    }
+  }
+
   return { ...log, all_tasks_complete: allComplete };
 }
 
@@ -246,12 +308,14 @@ export async function setTaskCompletion(params: {
   attempt: ChallengeAttempt;
   log: DailyLog;
   taskSchema: TaskSchemaEntry[];
+  durationDays: number;
+  challengeName: string;
   taskId: string;
   completed: boolean;
   value?: Json;
   notes?: string | null;
 }): Promise<DailyLog> {
-  const { attempt, log, taskSchema, taskId, completed, value, notes } = params;
+  const { attempt, log, taskSchema, durationDays, challengeName, taskId, completed, value, notes } = params;
 
   if (completed) {
     const { error } = await supabase
@@ -271,7 +335,7 @@ export async function setTaskCompletion(params: {
   }
 
   await updateTaskStreak(attempt, taskId, completed);
-  return recomputeDayCompletion(attempt, log, taskSchema);
+  return recomputeDayCompletion(attempt, log, taskSchema, durationDays, challengeName);
 }
 
 export async function setTaskNotes(logId: string, taskId: string, notes: string) {
@@ -287,11 +351,12 @@ export async function uploadProgressPhoto(params: {
   userId: string;
   attemptId: string;
   logId: string;
+  groupId?: string | null;
   uri: string;
   contentType: string;
   fileExt: string;
 }): Promise<string> {
-  const { userId, attemptId, logId, uri, contentType, fileExt } = params;
+  const { userId, attemptId, logId, groupId, uri, contentType, fileExt } = params;
   const path = `${userId}/${todayISODate()}-${logId}.${fileExt}`;
 
   const response = await fetch(uri);
@@ -309,6 +374,16 @@ export async function uploadProgressPhoto(params: {
       { onConflict: 'daily_log_id' }
     );
   if (insertError) throw insertError;
+
+  if (groupId) {
+    await postFeedEvent({
+      actorUserId: userId,
+      groupId,
+      type: 'photo',
+      payload: { photo_path: path },
+      refId: logId,
+    });
+  }
 
   return path;
 }
