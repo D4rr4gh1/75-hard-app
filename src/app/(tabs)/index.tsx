@@ -1,9 +1,11 @@
 import * as ImagePicker from 'expo-image-picker';
+import { Link } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/button';
+import { GroupPicker } from '@/components/group-picker';
 import { TaskRow } from '@/components/task-row';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
@@ -286,34 +288,18 @@ function OnboardingView({
             </Pressable>
           ))}
 
-          <ThemedView type="backgroundElement" style={[styles.presetCard, styles.presetCardDisabled]}>
-            <ThemedText type="subtitle">Custom challenge</ThemedText>
-            <ThemedText themeColor="textSecondary">Coming soon</ThemedText>
-          </ThemedView>
-        </ThemedView>
-
-        {selectedDefinitionId && groups.length > 0 && (
-          <ThemedView style={styles.groupPicker}>
-            <ThemedText type="smallBold" themeColor="textSecondary">
-              WHO IS THIS FOR?
-            </ThemedText>
-            <Pressable onPress={() => setSelectedGroupId(null)}>
-              <ThemedView
-                type={selectedGroupId === null ? 'backgroundSelected' : 'backgroundElement'}
-                style={styles.groupOption}>
-                <ThemedText>Just for me</ThemedText>
+          <Link href="/custom-challenge" asChild>
+            <Pressable>
+              <ThemedView type="backgroundElement" style={styles.presetCard}>
+                <ThemedText type="subtitle">Custom challenge</ThemedText>
+                <ThemedText themeColor="textSecondary">Build your own task list</ThemedText>
               </ThemedView>
             </Pressable>
-            {groups.map(({ group }) => (
-              <Pressable key={group.id} onPress={() => setSelectedGroupId(group.id)}>
-                <ThemedView
-                  type={selectedGroupId === group.id ? 'backgroundSelected' : 'backgroundElement'}
-                  style={styles.groupOption}>
-                  <ThemedText>{group.name}</ThemedText>
-                </ThemedView>
-              </Pressable>
-            ))}
-          </ThemedView>
+          </Link>
+        </ThemedView>
+
+        {selectedDefinitionId && (
+          <GroupPicker groups={groups} selectedGroupId={selectedGroupId} onSelect={setSelectedGroupId} />
         )}
 
         {selectedDefinitionId && (
@@ -370,15 +356,5 @@ const styles = StyleSheet.create({
     padding: Spacing.four,
     borderRadius: Spacing.three,
     gap: Spacing.one,
-  },
-  presetCardDisabled: {
-    opacity: 0.5,
-  },
-  groupPicker: {
-    gap: Spacing.two,
-  },
-  groupOption: {
-    padding: Spacing.three,
-    borderRadius: Spacing.three,
   },
 });

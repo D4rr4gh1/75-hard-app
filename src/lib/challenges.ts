@@ -20,6 +20,27 @@ export type DailyLog = Database['public']['Tables']['daily_logs']['Row'];
 export type TaskCompletion = Database['public']['Tables']['task_completions']['Row'];
 export type TaskStreak = Database['public']['Tables']['task_streaks']['Row'];
 
+export async function createCustomDefinition(
+  ownerUserId: string,
+  name: string,
+  durationDays: number,
+  taskSchema: TaskSchemaEntry[]
+): Promise<ChallengeDefinition> {
+  const { data, error } = await supabase
+    .from('challenge_definitions')
+    .insert({
+      owner_user_id: ownerUserId,
+      type: 'custom',
+      name,
+      duration_days: durationDays,
+      task_schema: taskSchema as unknown as Json,
+    })
+    .select()
+    .single();
+  if (error) throw error;
+  return data;
+}
+
 export async function getPresetDefinitions(): Promise<ChallengeDefinition[]> {
   const { data, error } = await supabase
     .from('challenge_definitions')
