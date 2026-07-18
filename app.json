@@ -21,7 +21,9 @@
     },
     "web": {
       "output": "single",
-      "favicon": "./assets/images/favicon.png"
+      "favicon": "./assets/images/favicon.png",
+      "themeColor": "#208AEF",
+      "description": "Track and hold each other accountable for the 75 Hard challenge."
     },
     "plugins": [
       "expo-router",
