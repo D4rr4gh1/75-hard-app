@@ -23,9 +23,13 @@ import {
   uploadProgressPhoto,
 } from '@/lib/challenges';
 import { dayNumber } from '@/lib/date';
+import { ChallengeGroup, getMyGroups, GroupRole } from '@/lib/groups';
 import { TaskSchemaEntry } from '@/types/challenge';
 
-type Attempt = ChallengeAttempt & { challenge_definitions: ChallengeDefinition };
+type Attempt = ChallengeAttempt & {
+  challenge_definitions: ChallengeDefinition;
+  challenge_groups: { name: string } | null;
+};
 
 export default function HomeScreen() {
   const { session } = useAuth();
@@ -33,6 +37,7 @@ export default function HomeScreen() {
 
   const [loading, setLoading] = useState(true);
   const [presets, setPresets] = useState<ChallengeDefinition[]>([]);
+  const [groups, setGroups] = useState<{ role: GroupRole; group: ChallengeGroup }[]>([]);
   const [attempt, setAttempt] = useState<Attempt | null>(null);
   const [checklist, setChecklist] = useState<ChecklistState | null>(null);
   const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
@@ -47,7 +52,9 @@ export default function HomeScreen() {
       setAttempt(activeAttempt);
 
       if (!activeAttempt) {
-        setPresets(await getPresetDefinitions());
+        const [presetsData, groupsData] = await Promise.all([getPresetDefinitions(), getMyGroups(userId)]);
+        setPresets(presetsData);
+        setGroups(groupsData);
         setChecklist(null);
       } else {
         const taskSchema = activeAttempt.challenge_definitions.task_schema as unknown as TaskSchemaEntry[];
@@ -64,11 +71,11 @@ export default function HomeScreen() {
     refresh();
   }, [refresh]);
 
-  async function handleStart(definitionId: string) {
+  async function handleStart(definitionId: string, groupId: string | null) {
     if (!userId) return;
     setLoading(true);
     try {
-      await startAttempt(userId, definitionId);
+      await startAttempt(userId, definitionId, groupId);
       await refresh();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -168,7 +175,7 @@ export default function HomeScreen() {
   }
 
   if (!attempt) {
-    return <OnboardingView presets={presets} onStart={handleStart} error={error} />;
+    return <OnboardingView presets={presets} groups={groups} onStart={handleStart} error={error} />;
   }
 
   const taskSchema = attempt.challenge_definitions.task_schema as unknown as TaskSchemaEntry[];
@@ -179,6 +186,11 @@ export default function HomeScreen() {
       <SafeAreaView style={styles.safeArea}>
         <ThemedView style={styles.header}>
           <ThemedText type="subtitle">{attempt.challenge_definitions.name}</ThemedText>
+          {attempt.challenge_groups && (
+            <ThemedText type="small" themeColor="textSecondary">
+              with {attempt.challenge_groups.name}
+            </ThemedText>
+          )}
           <ThemedText themeColor="textSecondary">
             Day {today} of {attempt.challenge_definitions.duration_days}
           </ThemedText>
@@ -227,13 +239,18 @@ export default function HomeScreen() {
 
 function OnboardingView({
   presets,
+  groups,
   onStart,
   error,
 }: {
   presets: ChallengeDefinition[];
-  onStart: (definitionId: string) => void;
+  groups: { role: GroupRole; group: ChallengeGroup }[];
+  onStart: (definitionId: string, groupId: string | null) => void;
   error: string | null;
 }) {
+  const [selectedDefinitionId, setSelectedDefinitionId] = useState<string | null>(null);
+  const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
+
   return (
     <ScrollView contentContainerStyle={styles.scrollContent}>
       <SafeAreaView style={styles.safeArea}>
@@ -252,8 +269,10 @@ function OnboardingView({
 
         <ThemedView style={styles.presetList}>
           {presets.map((preset) => (
-            <Pressable key={preset.id} onPress={() => onStart(preset.id)}>
-              <ThemedView type="backgroundElement" style={styles.presetCard}>
+            <Pressable key={preset.id} onPress={() => setSelectedDefinitionId(preset.id)}>
+              <ThemedView
+                type={selectedDefinitionId === preset.id ? 'backgroundSelected' : 'backgroundElement'}
+                style={styles.presetCard}>
                 <ThemedText type="subtitle">{preset.name}</ThemedText>
                 <ThemedText themeColor="textSecondary">{preset.duration_days} days</ThemedText>
               </ThemedView>
@@ -265,6 +284,37 @@ function OnboardingView({
             <ThemedText themeColor="textSecondary">Coming soon</ThemedText>
           </ThemedView>
         </ThemedView>
+
+        {selectedDefinitionId && groups.length > 0 && (
+          <ThemedView style={styles.groupPicker}>
+            <ThemedText type="smallBold" themeColor="textSecondary">
+              WHO IS THIS FOR?
+            </ThemedText>
+            <Pressable onPress={() => setSelectedGroupId(null)}>
+              <ThemedView
+                type={selectedGroupId === null ? 'backgroundSelected' : 'backgroundElement'}
+                style={styles.groupOption}>
+                <ThemedText>Just for me</ThemedText>
+              </ThemedView>
+            </Pressable>
+            {groups.map(({ group }) => (
+              <Pressable key={group.id} onPress={() => setSelectedGroupId(group.id)}>
+                <ThemedView
+                  type={selectedGroupId === group.id ? 'backgroundSelected' : 'backgroundElement'}
+                  style={styles.groupOption}>
+                  <ThemedText>{group.name}</ThemedText>
+                </ThemedView>
+              </Pressable>
+            ))}
+          </ThemedView>
+        )}
+
+        {selectedDefinitionId && (
+          <Button
+            title="Start"
+            onPress={() => onStart(selectedDefinitionId, selectedGroupId)}
+          />
+        )}
       </SafeAreaView>
     </ScrollView>
   );
@@ -316,5 +366,12 @@ const styles = StyleSheet.create({
   },
   presetCardDisabled: {
     opacity: 0.5,
+  },
+  groupPicker: {
+    gap: Spacing.two,
+  },
+  groupOption: {
+    padding: Spacing.three,
+    borderRadius: Spacing.three,
   },
 });

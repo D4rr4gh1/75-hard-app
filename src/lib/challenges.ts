@@ -21,10 +21,16 @@ export async function getPresetDefinitions(): Promise<ChallengeDefinition[]> {
 
 export async function getActiveAttempt(
   userId: string
-): Promise<(ChallengeAttempt & { challenge_definitions: ChallengeDefinition }) | null> {
+): Promise<
+  | (ChallengeAttempt & {
+      challenge_definitions: ChallengeDefinition;
+      challenge_groups: { name: string } | null;
+    })
+  | null
+> {
   const { data, error } = await supabase
     .from('challenge_attempts')
-    .select('*, challenge_definitions(*)')
+    .select('*, challenge_definitions(*), challenge_groups(name)')
     .eq('user_id', userId)
     .eq('status', 'active')
     .order('created_at', { ascending: false })
@@ -37,11 +43,17 @@ export async function getActiveAttempt(
 export async function startAttempt(
   userId: string,
   definitionId: string,
+  groupId?: string | null,
   startDate: string = todayISODate()
 ): Promise<ChallengeAttempt> {
   const { data, error } = await supabase
     .from('challenge_attempts')
-    .insert({ user_id: userId, challenge_definition_id: definitionId, start_date: startDate })
+    .insert({
+      user_id: userId,
+      challenge_definition_id: definitionId,
+      group_id: groupId ?? null,
+      start_date: startDate,
+    })
     .select()
     .single();
   if (error) throw error;
@@ -54,7 +66,7 @@ export async function restartAttempt(attempt: ChallengeAttempt): Promise<Challen
     .update({ status: 'broken' })
     .eq('id', attempt.id);
   if (error) throw error;
-  return startAttempt(attempt.user_id, attempt.challenge_definition_id);
+  return startAttempt(attempt.user_id, attempt.challenge_definition_id, attempt.group_id);
 }
 
 export type ChecklistState = {
