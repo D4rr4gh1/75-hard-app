@@ -25,6 +25,8 @@ export type CheckinPayload = {
   challenge_name: string;
   duration_days: number;
   photo_path: string | null;
+  complete: boolean;
+  progress: { done: number; total: number };
   tasks: CheckinTaskSummary[];
 };
 
@@ -43,6 +45,45 @@ export async function postFeedEvent(params: {
     payload: payload ?? null,
     ref_id: refId ?? null,
   });
+  if (error) throw error;
+}
+
+/**
+ * Creates or refreshes the one feed event for a given (actor, type, ref) —
+ * used for the day's roundup post, which starts on the first task ticked and
+ * keeps getting overwritten in place as more tasks are ticked (or un-ticked)
+ * that same day, rather than a new post per tick. Relies on a unique
+ * constraint on (actor_user_id, type, ref_id) as the upsert target.
+ */
+export async function upsertFeedEvent(params: {
+  actorUserId: string;
+  groupId: string | null;
+  type: 'checkin' | 'photo' | 'milestone' | 'streak_broken';
+  refId: string;
+  payload: Json;
+}) {
+  const { actorUserId, groupId, type, refId, payload } = params;
+  const { error } = await supabase.from('feed_events').upsert(
+    { actor_user_id: actorUserId, group_id: groupId, type, ref_id: refId, payload },
+    { onConflict: 'actor_user_id,type,ref_id' }
+  );
+  if (error) throw error;
+}
+
+/** Clears a day's roundup post if the user un-ticks every task they'd ticked
+ * so far that day — otherwise it'd linger showing stale progress. */
+export async function deleteFeedEventByRef(params: {
+  actorUserId: string;
+  type: 'checkin' | 'photo' | 'milestone' | 'streak_broken';
+  refId: string;
+}) {
+  const { actorUserId, type, refId } = params;
+  const { error } = await supabase
+    .from('feed_events')
+    .delete()
+    .eq('actor_user_id', actorUserId)
+    .eq('type', type)
+    .eq('ref_id', refId);
   if (error) throw error;
 }
 

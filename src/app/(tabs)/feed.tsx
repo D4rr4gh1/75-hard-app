@@ -21,7 +21,10 @@ function eventText(event: FeedEventWithActor): string {
 
   switch (event.type) {
     case 'checkin':
-      return `${name} completed Day ${payload.day} of ${payload.challenge_name}`;
+      if (payload.complete) {
+        return `${name} completed Day ${payload.day} of ${payload.challenge_name}`;
+      }
+      return `${name} is on Day ${payload.day} of ${payload.challenge_name} (${payload.progress?.done ?? 0}/${payload.progress?.total ?? 0})`;
     case 'milestone':
       return `${name}: ${payload.message}`;
     case 'streak_broken':

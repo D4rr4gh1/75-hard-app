@@ -77,7 +77,9 @@ export default function PostDetailScreen() {
           <Avatar uri={event.actor.avatar_url} name={name} size={36} />
           <ThemedView style={styles.headerText}>
             <ThemedText type="small">
-              {name} completed Day {payload.day} of {payload.challenge_name}
+              {payload.complete
+                ? `${name} completed Day ${payload.day} of ${payload.challenge_name}`
+                : `${name} is on Day ${payload.day} of ${payload.challenge_name} (${payload.progress?.done ?? 0}/${payload.progress?.total ?? 0})`}
             </ThemedText>
             <ThemedText type="small" themeColor="textSecondary">
               {new Date(event.created_at).toLocaleString()}

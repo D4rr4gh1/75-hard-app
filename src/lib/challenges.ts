@@ -1,6 +1,12 @@
 import { Database, Json } from '@/lib/database.types';
 import { addDays, dayNumber, todayISODate } from '@/lib/date';
-import { CheckinPayload, CheckinTaskSummary, postFeedEvent } from '@/lib/feed';
+import {
+  CheckinPayload,
+  CheckinTaskSummary,
+  deleteFeedEventByRef,
+  postFeedEvent,
+  upsertFeedEvent,
+} from '@/lib/feed';
 import { supabase } from '@/lib/supabase';
 import { requiredDailyTasks, TaskSchemaEntry } from '@/types/challenge';
 
@@ -267,6 +273,72 @@ async function updateTaskStreak(attempt: ChallengeAttempt, taskId: string, compl
   if (upsertError) throw upsertError;
 }
 
+/**
+ * Keeps the day's single roundup post in sync with whatever's been ticked so
+ * far — created on the first tick, refreshed in place on every tick after
+ * (including un-ticks), rather than only appearing once at 100% completion.
+ */
+async function syncDayRoundupPost(
+  attempt: ChallengeAttempt,
+  log: DailyLog,
+  taskSchema: TaskSchemaEntry[],
+  durationDays: number,
+  challengeName: string,
+  completions: { task_id: string; value: Json; notes: string | null }[],
+  allComplete: boolean
+): Promise<void> {
+  if (completions.length === 0) {
+    await deleteFeedEventByRef({ actorUserId: attempt.user_id, type: 'checkin', refId: log.id });
+    return;
+  }
+
+  const required = requiredDailyTasks(taskSchema);
+  const day = dayNumber(attempt.start_date, log.log_date);
+
+  // Denormalized here rather than re-fetched by viewers: this becomes the
+  // content of the day's roundup post, so it shouldn't drift if the
+  // challenge definition or the underlying log entries change later.
+  const { data: photoRow } = await supabase
+    .from('progress_photos')
+    .select('photo_path')
+    .eq('daily_log_id', log.id)
+    .maybeSingle();
+
+  const tasks: CheckinTaskSummary[] = completions
+    .filter((c) => c.task_id !== 'photo')
+    .map((c) => {
+      const schema = taskSchema.find((t) => t.task_id === c.task_id);
+      return {
+        task_id: c.task_id,
+        label: schema?.label ?? c.task_id,
+        kind: schema?.kind ?? 'checkbox',
+        unit: schema?.unit,
+        target_value: schema?.target_value,
+        value: c.value,
+        notes: c.notes,
+      };
+    });
+
+  const completedIds = new Set(completions.map((c) => c.task_id));
+  const payload: CheckinPayload = {
+    day,
+    challenge_name: challengeName,
+    duration_days: durationDays,
+    photo_path: photoRow?.photo_path ?? null,
+    complete: allComplete,
+    progress: { done: required.filter((t) => completedIds.has(t.task_id)).length, total: required.length },
+    tasks,
+  };
+
+  await upsertFeedEvent({
+    actorUserId: attempt.user_id,
+    groupId: attempt.group_id,
+    type: 'checkin',
+    refId: log.id,
+    payload: payload as unknown as Json,
+  });
+}
+
 async function recomputeDayCompletion(
   attempt: ChallengeAttempt,
   log: DailyLog,
@@ -283,6 +355,8 @@ async function recomputeDayCompletion(
 
   const completedIds = new Set((completions ?? []).map((c) => c.task_id));
   const allComplete = required.every((task) => completedIds.has(task.task_id));
+
+  await syncDayRoundupPost(attempt, log, taskSchema, durationDays, challengeName, completions ?? [], allComplete);
 
   if (allComplete === log.all_tasks_complete) {
     return { ...log, all_tasks_complete: allComplete };
@@ -310,46 +384,6 @@ async function recomputeDayCompletion(
 
   if (allComplete) {
     const day = dayNumber(attempt.start_date, log.log_date);
-
-    // Denormalized here rather than re-fetched by viewers: this becomes the
-    // fixed content of the day's roundup post, so it shouldn't drift if the
-    // challenge definition or the underlying log entries change later.
-    const { data: photoRow } = await supabase
-      .from('progress_photos')
-      .select('photo_path')
-      .eq('daily_log_id', log.id)
-      .maybeSingle();
-
-    const tasks: CheckinTaskSummary[] = (completions ?? [])
-      .filter((c) => c.task_id !== 'photo')
-      .map((c) => {
-        const schema = taskSchema.find((t) => t.task_id === c.task_id);
-        return {
-          task_id: c.task_id,
-          label: schema?.label ?? c.task_id,
-          kind: schema?.kind ?? 'checkbox',
-          unit: schema?.unit,
-          target_value: schema?.target_value,
-          value: c.value,
-          notes: c.notes,
-        };
-      });
-
-    const payload: CheckinPayload = {
-      day,
-      challenge_name: challengeName,
-      duration_days: durationDays,
-      photo_path: photoRow?.photo_path ?? null,
-      tasks,
-    };
-
-    await postFeedEvent({
-      actorUserId: attempt.user_id,
-      groupId: attempt.group_id,
-      type: 'checkin',
-      payload: payload as unknown as Json,
-      refId: log.id,
-    });
 
     if (day >= durationDays) {
       const { error: completeError } = await supabase
