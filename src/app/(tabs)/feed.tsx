@@ -1,6 +1,7 @@
-import { Image } from 'expo-image';
+import { Ionicons } from '@expo/vector-icons';
+import { Link } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Platform, ScrollView, StyleSheet } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Avatar } from '@/components/avatar';
@@ -9,19 +10,18 @@ import { Chip } from '@/components/chip';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth-context';
-import { FeedEventWithActor, getFeed, getSignedPhotoUrl } from '@/lib/feed';
+import { CheckinPayload, FeedEventWithActor, getFeed } from '@/lib/feed';
 import { ChallengeGroup, getMyGroups, GroupRole } from '@/lib/groups';
 
 function eventText(event: FeedEventWithActor): string {
   const name = event.actor.display_name ?? event.actor.username;
-  const payload = (event.payload ?? {}) as { day?: number; challenge_name?: string; message?: string };
+  const payload = (event.payload ?? {}) as Partial<CheckinPayload> & { message?: string };
 
   switch (event.type) {
     case 'checkin':
       return `${name} completed Day ${payload.day} of ${payload.challenge_name}`;
-    case 'photo':
-      return `${name} added a progress photo`;
     case 'milestone':
       return `${name}: ${payload.message}`;
     case 'streak_broken':
@@ -39,7 +39,6 @@ export default function FeedScreen() {
   const [groups, setGroups] = useState<{ role: GroupRole; group: ChallengeGroup }[]>([]);
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
   const [events, setEvents] = useState<FeedEventWithActor[]>([]);
-  const [photoUrls, setPhotoUrls] = useState<Record<string, string | null>>({});
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -55,18 +54,8 @@ export default function FeedScreen() {
     setError(null);
 
     getFeed(selectedGroupId)
-      .then(async (data) => {
-        if (!active) return;
-        setEvents(data);
-
-        const photoEvents = data.filter((e) => e.type === 'photo');
-        const entries = await Promise.all(
-          photoEvents.map(async (e) => {
-            const path = (e.payload as { photo_path?: string } | null)?.photo_path;
-            return [e.id, path ? await getSignedPhotoUrl(path) : null] as const;
-          })
-        );
-        if (active) setPhotoUrls(Object.fromEntries(entries));
+      .then((data) => {
+        if (active) setEvents(data);
       })
       .catch((e) => setError(e instanceof Error ? e.message : String(e)))
       .finally(() => {
@@ -116,35 +105,40 @@ export default function FeedScreen() {
         ) : (
           <ThemedView style={styles.list}>
             {events.map((event) => (
-              <Card key={event.id} style={styles.card}>
-                <ThemedView style={styles.cardHeader}>
-                  <Avatar
-                    uri={event.actor.avatar_url}
-                    name={event.actor.display_name ?? event.actor.username}
-                    size={36}
-                  />
-                  <ThemedView style={styles.cardHeaderText}>
-                    <ThemedText type="small">{eventText(event)}</ThemedText>
-                    <ThemedText type="small" themeColor="textSecondary">
-                      {new Date(event.created_at).toLocaleString()}
-                    </ThemedText>
-                  </ThemedView>
-                </ThemedView>
-
-                {event.type === 'photo' &&
-                  (photoUrls[event.id] ? (
-                    <Image source={{ uri: photoUrls[event.id]! }} style={styles.photo} />
-                  ) : (
-                    <ThemedText type="small" themeColor="textSecondary">
-                      Add them as a friend to see this photo.
-                    </ThemedText>
-                  ))}
-              </Card>
+              <FeedCard key={event.id} event={event} />
             ))}
           </ThemedView>
         )}
       </SafeAreaView>
     </ScrollView>
+  );
+}
+
+function FeedCard({ event }: { event: FeedEventWithActor }) {
+  const theme = useTheme();
+  const cardBody = (
+    <Card style={styles.card}>
+      <ThemedView style={styles.cardHeader}>
+        <Avatar uri={event.actor.avatar_url} name={event.actor.display_name ?? event.actor.username} size={36} />
+        <ThemedView style={styles.cardHeaderText}>
+          <ThemedText type="small">{eventText(event)}</ThemedText>
+          <ThemedText type="small" themeColor="textSecondary">
+            {new Date(event.created_at).toLocaleString()}
+          </ThemedText>
+        </ThemedView>
+        {event.type === 'checkin' && (
+          <Ionicons name="chevron-forward" size={18} color={theme.textSecondary} />
+        )}
+      </ThemedView>
+    </Card>
+  );
+
+  if (event.type !== 'checkin') return cardBody;
+
+  return (
+    <Link href={`/post/${event.id}`} asChild>
+      <Pressable>{cardBody}</Pressable>
+    </Link>
   );
 }
 
@@ -184,10 +178,5 @@ const styles = StyleSheet.create({
   cardHeaderText: {
     flex: 1,
     gap: Spacing.half,
-  },
-  photo: {
-    width: '100%',
-    aspectRatio: 4 / 5,
-    borderRadius: Spacing.two,
   },
 });

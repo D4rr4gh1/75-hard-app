@@ -1,6 +1,6 @@
 import { Database, Json } from '@/lib/database.types';
 import { addDays, dayNumber, todayISODate } from '@/lib/date';
-import { postFeedEvent } from '@/lib/feed';
+import { CheckinPayload, CheckinTaskSummary, postFeedEvent } from '@/lib/feed';
 import { supabase } from '@/lib/supabase';
 import { requiredDailyTasks, TaskSchemaEntry } from '@/types/challenge';
 
@@ -277,7 +277,7 @@ async function recomputeDayCompletion(
   const required = requiredDailyTasks(taskSchema);
   const { data: completions, error } = await supabase
     .from('task_completions')
-    .select('task_id')
+    .select('task_id, value, notes')
     .eq('daily_log_id', log.id);
   if (error) throw error;
 
@@ -310,11 +310,44 @@ async function recomputeDayCompletion(
 
   if (allComplete) {
     const day = dayNumber(attempt.start_date, log.log_date);
+
+    // Denormalized here rather than re-fetched by viewers: this becomes the
+    // fixed content of the day's roundup post, so it shouldn't drift if the
+    // challenge definition or the underlying log entries change later.
+    const { data: photoRow } = await supabase
+      .from('progress_photos')
+      .select('photo_path')
+      .eq('daily_log_id', log.id)
+      .maybeSingle();
+
+    const tasks: CheckinTaskSummary[] = (completions ?? [])
+      .filter((c) => c.task_id !== 'photo')
+      .map((c) => {
+        const schema = taskSchema.find((t) => t.task_id === c.task_id);
+        return {
+          task_id: c.task_id,
+          label: schema?.label ?? c.task_id,
+          kind: schema?.kind ?? 'checkbox',
+          unit: schema?.unit,
+          target_value: schema?.target_value,
+          value: c.value,
+          notes: c.notes,
+        };
+      });
+
+    const payload: CheckinPayload = {
+      day,
+      challenge_name: challengeName,
+      duration_days: durationDays,
+      photo_path: photoRow?.photo_path ?? null,
+      tasks,
+    };
+
     await postFeedEvent({
       actorUserId: attempt.user_id,
       groupId: attempt.group_id,
       type: 'checkin',
-      payload: { day, challenge_name: challengeName },
+      payload: payload as unknown as Json,
       refId: log.id,
     });
 
@@ -386,12 +419,11 @@ export async function uploadProgressPhoto(params: {
   userId: string;
   attemptId: string;
   logId: string;
-  groupId: string | null;
   uri: string;
   contentType: string;
   fileExt: string;
 }): Promise<string> {
-  const { userId, attemptId, logId, groupId, uri, contentType, fileExt } = params;
+  const { userId, attemptId, logId, uri, contentType, fileExt } = params;
   const path = `${userId}/${todayISODate()}-${logId}.${fileExt}`;
 
   const response = await fetch(uri);
@@ -409,14 +441,6 @@ export async function uploadProgressPhoto(params: {
       { onConflict: 'daily_log_id' }
     );
   if (insertError) throw insertError;
-
-  await postFeedEvent({
-    actorUserId: userId,
-    groupId,
-    type: 'photo',
-    payload: { photo_path: path },
-    refId: logId,
-  });
 
   return path;
 }

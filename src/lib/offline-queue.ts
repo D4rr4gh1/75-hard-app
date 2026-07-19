@@ -125,12 +125,10 @@ async function processAction(action: PendingAction): Promise<void> {
       await setTaskNotes(action.logId, action.taskId, action.notes);
       return;
     case 'upload_photo': {
-      const attempt = await getAttemptWithDefinition(action.attemptId);
       await uploadProgressPhoto({
         userId: action.userId,
         attemptId: action.attemptId,
         logId: action.logId,
-        groupId: attempt.group_id,
         uri: action.uri,
         contentType: action.contentType,
         fileExt: action.fileExt,

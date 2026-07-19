@@ -1,9 +1,32 @@
 import { Database, Json } from '@/lib/database.types';
 import { Profile } from '@/lib/profile';
 import { supabase } from '@/lib/supabase';
+import { TaskKind } from '@/types/challenge';
 
 export type FeedEvent = Database['public']['Tables']['feed_events']['Row'];
 export type FeedEventWithActor = FeedEvent & { actor: Profile };
+
+/** A single task's contribution to a day's roundup, denormalized off
+ * task_completions + the challenge's task_schema at post time — so the post
+ * stays a fixed historical record even if the challenge definition or the
+ * user's own log entries change afterwards. */
+export type CheckinTaskSummary = {
+  task_id: string;
+  label: string;
+  kind: TaskKind;
+  unit?: string;
+  target_value?: number;
+  value: Json;
+  notes: string | null;
+};
+
+export type CheckinPayload = {
+  day: number;
+  challenge_name: string;
+  duration_days: number;
+  photo_path: string | null;
+  tasks: CheckinTaskSummary[];
+};
 
 export async function postFeedEvent(params: {
   actorUserId: string;
@@ -40,6 +63,16 @@ export async function getFeed(groupId: string | null): Promise<FeedEventWithActo
   }
 
   const { data, error } = await query;
+  if (error) throw error;
+  return data;
+}
+
+export async function getFeedEvent(id: string): Promise<FeedEventWithActor> {
+  const { data, error } = await supabase
+    .from('feed_events')
+    .select('*, actor:profiles(*)')
+    .eq('id', id)
+    .single();
   if (error) throw error;
   return data;
 }

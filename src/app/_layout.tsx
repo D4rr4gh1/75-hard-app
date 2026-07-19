@@ -42,6 +42,7 @@ function RootNavigator() {
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
       <Stack.Screen name="custom-challenge" options={{ presentation: 'modal', title: 'Custom Challenge' }} />
       <Stack.Screen name="reset-password" options={{ headerShown: false }} />
+      <Stack.Screen name="post/[id]" options={{ headerBackTitle: 'Feed' }} />
     </Stack>
   );
 }

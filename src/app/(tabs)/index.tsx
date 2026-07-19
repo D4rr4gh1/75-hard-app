@@ -218,7 +218,6 @@ export default function HomeScreen() {
           userId,
           attemptId: attempt.id,
           logId: checklist.log.id,
-          groupId: attempt.group_id,
           uri: asset.uri,
           contentType: asset.mimeType ?? 'image/jpeg',
           fileExt,
