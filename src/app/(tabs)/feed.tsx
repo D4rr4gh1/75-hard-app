@@ -1,16 +1,16 @@
 import { Image } from 'expo-image';
-import { Link } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet } from 'react-native';
+import { ActivityIndicator, Platform, ScrollView, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Avatar } from '@/components/avatar';
 import { Card } from '@/components/card';
+import { Chip } from '@/components/chip';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
 import { useAuth } from '@/lib/auth-context';
-import { FeedEventWithActor, getGroupFeed, getSignedPhotoUrl } from '@/lib/feed';
+import { FeedEventWithActor, getFeed, getSignedPhotoUrl } from '@/lib/feed';
 import { ChallengeGroup, getMyGroups, GroupRole } from '@/lib/groups';
 
 function eventText(event: FeedEventWithActor): string {
@@ -35,7 +35,6 @@ export default function FeedScreen() {
   const { session } = useAuth();
   const userId = session?.user.id;
 
-  const [groupsLoading, setGroupsLoading] = useState(true);
   const [loading, setLoading] = useState(true);
   const [groups, setGroups] = useState<{ role: GroupRole; group: ChallengeGroup }[]>([]);
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
@@ -43,35 +42,19 @@ export default function FeedScreen() {
   const [photoUrls, setPhotoUrls] = useState<Record<string, string | null>>({});
   const [error, setError] = useState<string | null>(null);
 
-  const refreshGroups = useCallback(async () => {
+  useEffect(() => {
     if (!userId) return;
-    setGroupsLoading(true);
-    try {
-      const data = await getMyGroups(userId);
-      setGroups(data);
-      setSelectedGroupId((current) => current ?? data[0]?.group.id ?? null);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setGroupsLoading(false);
-    }
+    getMyGroups(userId)
+      .then(setGroups)
+      .catch((e) => setError(e instanceof Error ? e.message : String(e)));
   }, [userId]);
 
-  useEffect(() => {
-    refreshGroups();
-  }, [refreshGroups]);
-
-  useEffect(() => {
-    if (!selectedGroupId) {
-      setLoading(false);
-      return;
-    }
-
+  const refresh = useCallback(() => {
     let active = true;
     setLoading(true);
     setError(null);
 
-    getGroupFeed(selectedGroupId)
+    getFeed(selectedGroupId)
       .then(async (data) => {
         if (!active) return;
         setEvents(data);
@@ -95,26 +78,7 @@ export default function FeedScreen() {
     };
   }, [selectedGroupId]);
 
-  if (groupsLoading) {
-    return (
-      <ThemedView style={styles.centered}>
-        <ActivityIndicator />
-      </ThemedView>
-    );
-  }
-
-  if (groups.length === 0) {
-    return (
-      <ThemedView style={styles.centered}>
-        <ThemedText themeColor="textSecondary" style={styles.centeredText}>
-          Join or create a group to see a feed of your accountability circle.
-        </ThemedText>
-        <Link href="/groups">
-          <ThemedText type="linkPrimary">Go to Groups</ThemedText>
-        </Link>
-      </ThemedView>
-    );
-  }
+  useEffect(() => refresh(), [refresh]);
 
   return (
     <ScrollView contentContainerStyle={styles.scrollContent}>
@@ -123,16 +87,16 @@ export default function FeedScreen() {
           Feed
         </ThemedText>
 
-        {groups.length > 1 && (
+        {groups.length > 0 && (
           <ThemedView style={styles.groupSelector}>
+            <Chip label="All" selected={selectedGroupId === null} onPress={() => setSelectedGroupId(null)} />
             {groups.map(({ group }) => (
-              <Pressable key={group.id} onPress={() => setSelectedGroupId(group.id)}>
-                <ThemedView
-                  type={selectedGroupId === group.id ? 'backgroundSelected' : 'backgroundElement'}
-                  style={styles.groupChip}>
-                  <ThemedText type="small">{group.name}</ThemedText>
-                </ThemedView>
-              </Pressable>
+              <Chip
+                key={group.id}
+                label={group.name}
+                selected={selectedGroupId === group.id}
+                onPress={() => setSelectedGroupId(group.id)}
+              />
             ))}
           </ThemedView>
         )}
@@ -146,7 +110,9 @@ export default function FeedScreen() {
         {loading ? (
           <ActivityIndicator />
         ) : events.length === 0 ? (
-          <ThemedText themeColor="textSecondary">No activity yet — check in today to get things started.</ThemedText>
+          <ThemedText themeColor="textSecondary">
+            No activity yet — add some friends or check in today to get things started.
+          </ThemedText>
         ) : (
           <ThemedView style={styles.list}>
             {events.map((event) => (
@@ -183,16 +149,6 @@ export default function FeedScreen() {
 }
 
 const styles = StyleSheet.create({
-  centered: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: Spacing.three,
-    paddingHorizontal: Spacing.four,
-  },
-  centeredText: {
-    textAlign: 'center',
-  },
   scrollContent: {
     flexGrow: 1,
     alignItems: 'center',
@@ -212,11 +168,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: Spacing.two,
-  },
-  groupChip: {
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.two,
-    borderRadius: Spacing.five,
   },
   list: {
     gap: Spacing.three,

@@ -165,16 +165,14 @@ export async function loadTodayChecklist(
     if (insertError) throw insertError;
     log = createdLog;
 
-    if (attempt.group_id) {
-      const message = milestoneMessageForDay(dayNumber(attempt.start_date, today), durationDays);
-      if (message) {
-        await postFeedEvent({
-          actorUserId: attempt.user_id,
-          groupId: attempt.group_id,
-          type: 'milestone',
-          payload: { message },
-        });
-      }
+    const message = milestoneMessageForDay(dayNumber(attempt.start_date, today), durationDays);
+    if (message) {
+      await postFeedEvent({
+        actorUserId: attempt.user_id,
+        groupId: attempt.group_id,
+        type: 'milestone',
+        payload: { message },
+      });
     }
   }
 
@@ -212,13 +210,11 @@ async function breakStreakIfDayWasMissed(attempt: ChallengeAttempt, today: strin
     if (error) throw error;
     attempt.current_day_streak = 0;
 
-    if (attempt.group_id) {
-      await postFeedEvent({
-        actorUserId: attempt.user_id,
-        groupId: attempt.group_id,
-        type: 'streak_broken',
-      });
-    }
+    await postFeedEvent({
+      actorUserId: attempt.user_id,
+      groupId: attempt.group_id,
+      type: 'streak_broken',
+    });
   }
 
   const { data: streaks, error: streaksError } = await supabase
@@ -312,7 +308,7 @@ async function recomputeDayCompletion(
   attempt.current_day_streak = nextCurrent;
   attempt.longest_day_streak = nextLongest;
 
-  if (allComplete && attempt.group_id) {
+  if (allComplete) {
     const day = dayNumber(attempt.start_date, log.log_date);
     await postFeedEvent({
       actorUserId: attempt.user_id,
@@ -390,7 +386,7 @@ export async function uploadProgressPhoto(params: {
   userId: string;
   attemptId: string;
   logId: string;
-  groupId?: string | null;
+  groupId: string | null;
   uri: string;
   contentType: string;
   fileExt: string;
@@ -414,15 +410,13 @@ export async function uploadProgressPhoto(params: {
     );
   if (insertError) throw insertError;
 
-  if (groupId) {
-    await postFeedEvent({
-      actorUserId: userId,
-      groupId,
-      type: 'photo',
-      payload: { photo_path: path },
-      refId: logId,
-    });
-  }
+  await postFeedEvent({
+    actorUserId: userId,
+    groupId,
+    type: 'photo',
+    payload: { photo_path: path },
+    refId: logId,
+  });
 
   return path;
 }

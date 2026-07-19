@@ -7,7 +7,7 @@ export type FeedEventWithActor = FeedEvent & { actor: Profile };
 
 export async function postFeedEvent(params: {
   actorUserId: string;
-  groupId: string;
+  groupId: string | null;
   type: 'checkin' | 'photo' | 'milestone' | 'streak_broken';
   payload?: Json;
   refId?: string;
@@ -23,13 +23,23 @@ export async function postFeedEvent(params: {
   if (error) throw error;
 }
 
-export async function getGroupFeed(groupId: string): Promise<FeedEventWithActor[]> {
-  const { data, error } = await supabase
+/**
+ * The feed is friend-scoped (RLS enforces actor is a friend or self) — group
+ * is purely an optional filter on top, not the access boundary. Pass null
+ * for the unfiltered "all friends" view.
+ */
+export async function getFeed(groupId: string | null): Promise<FeedEventWithActor[]> {
+  let query = supabase
     .from('feed_events')
     .select('*, actor:profiles(*)')
-    .eq('group_id', groupId)
     .order('created_at', { ascending: false })
     .limit(50);
+
+  if (groupId) {
+    query = query.eq('group_id', groupId);
+  }
+
+  const { data, error } = await query;
   if (error) throw error;
   return data;
 }
