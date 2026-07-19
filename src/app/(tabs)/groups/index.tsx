@@ -77,6 +77,10 @@ export default function GroupsListScreen() {
   return (
     <ScrollView contentContainerStyle={styles.scrollContent}>
       <SafeAreaView style={styles.safeArea} edges={['bottom', 'left', 'right']}>
+        <ThemedText type="title" style={styles.title}>
+          Groups
+        </ThemedText>
+
         {error && (
           <ThemedText type="small" themeColor="danger">
             {error}
@@ -159,6 +163,9 @@ const styles = StyleSheet.create({
     paddingTop: Platform.select({ web: Spacing.six, default: Spacing.four }),
     paddingBottom: BottomTabInset + Spacing.four,
     gap: Spacing.four,
+  },
+  title: {
+    marginBottom: Spacing.one,
   },
   formSection: {
     gap: Spacing.two,
