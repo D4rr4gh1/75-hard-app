@@ -100,7 +100,8 @@ export async function startAttempt(
   userId: string,
   definitionId: string,
   groupId?: string | null,
-  startDate: string = todayISODate()
+  startDate: string = todayISODate(),
+  taskConfig?: Json
 ): Promise<ChallengeAttempt> {
   const { data, error } = await supabase
     .from('challenge_attempts')
@@ -109,6 +110,7 @@ export async function startAttempt(
       challenge_definition_id: definitionId,
       group_id: groupId ?? null,
       start_date: startDate,
+      task_config: taskConfig ?? {},
     })
     .select()
     .single();
@@ -122,7 +124,33 @@ export async function restartAttempt(attempt: ChallengeAttempt): Promise<Challen
     .update({ status: 'broken' })
     .eq('id', attempt.id);
   if (error) throw error;
-  return startAttempt(attempt.user_id, attempt.challenge_definition_id, attempt.group_id);
+  // Carried forward on the assumption a restart is the same run of the same
+  // challenge (same book, same diet) rather than a fresh start.
+  return startAttempt(
+    attempt.user_id,
+    attempt.challenge_definition_id,
+    attempt.group_id,
+    undefined,
+    attempt.task_config
+  );
+}
+
+/** Sets (or clears, with an empty string) the persistent per-task detail for
+ * this attempt — e.g. the book being read, the diet being followed — so it
+ * doesn't need retyping into that task's notes every day. */
+export async function setTaskConfigEntry(
+  attempt: ChallengeAttempt,
+  taskId: string,
+  detail: string
+): Promise<Record<string, string>> {
+  const current = (attempt.task_config as Record<string, string> | null) ?? {};
+  const next = { ...current, [taskId]: detail };
+  const { error } = await supabase
+    .from('challenge_attempts')
+    .update({ task_config: next as unknown as Json })
+    .eq('id', attempt.id);
+  if (error) throw error;
+  return next;
 }
 
 export type ChecklistState = {
@@ -420,10 +448,18 @@ export async function setTaskCompletion(params: {
   const { attempt, log, taskSchema, durationDays, challengeName, taskId, completed, value, notes } = params;
 
   if (completed) {
+    // notes is omitted entirely (rather than sent as null) when the caller
+    // isn't setting it, so re-completing an already-completed task (e.g.
+    // adjusting a counter's amount) doesn't wipe out a note it already has.
     const { error } = await supabase
       .from('task_completions')
       .upsert(
-        { daily_log_id: log.id, task_id: taskId, value: value ?? null, notes: notes ?? null },
+        {
+          daily_log_id: log.id,
+          task_id: taskId,
+          value: value ?? null,
+          ...(notes !== undefined ? { notes } : {}),
+        },
         { onConflict: 'daily_log_id,task_id' }
       );
     if (error) throw error;

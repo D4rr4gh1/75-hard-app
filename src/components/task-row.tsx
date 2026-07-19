@@ -42,7 +42,13 @@ export function TaskRow({
       ? String((completion.value as { amount?: number }).amount ?? '')
       : ''
   );
-  const [notes, setNotes] = useState(completion?.notes ?? '');
+  // null until the user actually edits the field, so a configured default
+  // note that arrives on the completion prop later (TaskRow stays mounted
+  // across the refresh that follows completing a task) is still shown —
+  // without this being derived, an untouched useState initial value would
+  // miss it entirely.
+  const [notesDraft, setNotesDraft] = useState<string | null>(null);
+  const notes = notesDraft ?? completion?.notes ?? '';
 
   function handlePress() {
     if (busy) return;
@@ -115,7 +121,7 @@ export function TaskRow({
         <ThemedTextInput
           placeholder="Add a note (optional)"
           value={notes}
-          onChangeText={setNotes}
+          onChangeText={setNotesDraft}
           onBlur={() => {
             if (notes !== (completion?.notes ?? '')) onNotesSubmit(notes);
           }}

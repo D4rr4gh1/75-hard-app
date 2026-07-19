@@ -146,6 +146,7 @@ export default function HomeScreen() {
     setBusyTaskId(task.task_id);
     try {
       const value = task.kind === 'checkbox' ? undefined : { amount: amount ?? task.target_value };
+      const notes = configuredNoteFor(attempt, checklist, task, completed);
 
       if (isOnline) {
         await setTaskCompletion({
@@ -157,10 +158,11 @@ export default function HomeScreen() {
           taskId: task.task_id,
           completed,
           value,
+          notes,
         });
         await refresh();
       } else {
-        const updated = applyOptimisticCompletion(attempt, checklist, task, completed, value);
+        const updated = applyOptimisticCompletion(attempt, checklist, task, completed, value, notes);
         setChecklist(updated);
         await saveCache(checklistCacheKey(userId, todayISODate()), { attempt, checklist: updated });
         await enqueueAction({
@@ -170,6 +172,7 @@ export default function HomeScreen() {
           taskId: task.task_id,
           completed,
           value,
+          notes,
         });
         setPendingCount(await getPendingCount());
       }
@@ -357,6 +360,25 @@ export default function HomeScreen() {
 }
 
 /**
+ * The configured detail for a task (e.g. book title, diet name) only gets
+ * applied the first time a task is completed on a given day — re-toggling
+ * (adjusting a counter's amount, say) shouldn't stomp a note the user has
+ * since edited for that specific day.
+ */
+function configuredNoteFor(
+  attempt: Attempt,
+  checklist: ChecklistState,
+  task: TaskSchemaEntry,
+  completed: boolean
+): string | undefined {
+  if (!completed || !task.allow_notes) return undefined;
+  const alreadyCompletedToday = checklist.completions.some((c) => c.task_id === task.task_id);
+  if (alreadyCompletedToday) return undefined;
+  const taskConfig = (attempt.task_config as Record<string, string> | null) ?? {};
+  return taskConfig[task.task_id] || undefined;
+}
+
+/**
  * Client-side mirror of the completions half of recomputeDayCompletion, for
  * instant offline feedback. Streak numbers are deliberately left untouched —
  * that math depends on server state (yesterday's log, other queued actions)
@@ -368,7 +390,8 @@ function applyOptimisticCompletion(
   checklist: ChecklistState,
   task: TaskSchemaEntry,
   completed: boolean,
-  value: Json | undefined
+  value: Json | undefined,
+  notes?: string
 ): ChecklistState {
   const taskSchema = attempt.challenge_definitions.task_schema as unknown as TaskSchemaEntry[];
   const withoutTask = checklist.completions.filter((c) => c.task_id !== task.task_id);
@@ -380,7 +403,7 @@ function applyOptimisticCompletion(
           daily_log_id: checklist.log.id,
           task_id: task.task_id,
           value: (value ?? null) as never,
-          notes: null,
+          notes: notes ?? null,
           completed_at: new Date().toISOString(),
         },
       ]

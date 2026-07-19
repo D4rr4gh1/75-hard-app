@@ -7,15 +7,17 @@ import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { Chip } from '@/components/chip';
 import { ThemedText } from '@/components/themed-text';
+import { ThemedTextInput } from '@/components/themed-text-input';
 import { ThemedView } from '@/components/themed-view';
 import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
 import { useAuth } from '@/lib/auth-context';
-import { ChallengeAttempt, ChallengeDefinition, getActiveAttempt } from '@/lib/challenges';
+import { ChallengeAttempt, ChallengeDefinition, getActiveAttempt, setTaskConfigEntry } from '@/lib/challenges';
 import { dayNumber, todayISODate } from '@/lib/date';
 import { createInviteCode } from '@/lib/invite';
 import { getProfile, Profile } from '@/lib/profile';
 import { supabase } from '@/lib/supabase';
 import { ThemePreference, useThemePreference } from '@/lib/theme-preference';
+import { TaskSchemaEntry } from '@/types/challenge';
 
 type Attempt = ChallengeAttempt & { challenge_definitions: ChallengeDefinition };
 
@@ -53,6 +55,16 @@ export default function ProfileScreen() {
   useEffect(() => {
     refresh();
   }, [refresh]);
+
+  async function handleTaskConfigSubmit(taskId: string, detail: string) {
+    if (!attempt) return;
+    try {
+      const nextConfig = await setTaskConfigEntry(attempt, taskId, detail);
+      setAttempt({ ...attempt, task_config: nextConfig });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }
 
   async function handleGenerateCode() {
     setGeneratingCode(true);
@@ -118,6 +130,8 @@ export default function ProfileScreen() {
           </ThemedText>
         )}
 
+        {attempt && <ChallengeDetailsSection attempt={attempt} onSubmit={handleTaskConfigSubmit} />}
+
         <ThemedView style={styles.section}>
           <ThemedText type="smallBold" themeColor="textSecondary">
             INVITE A FRIEND
@@ -153,6 +167,69 @@ export default function ProfileScreen() {
         <Button title="Sign out" variant="secondary" onPress={() => supabase.auth.signOut()} />
       </SafeAreaView>
     </ScrollView>
+  );
+}
+
+function ChallengeDetailsSection({
+  attempt,
+  onSubmit,
+}: {
+  attempt: Attempt;
+  onSubmit: (taskId: string, detail: string) => void;
+}) {
+  const taskSchema = attempt.challenge_definitions.task_schema as unknown as TaskSchemaEntry[];
+  const configurableTasks = taskSchema.filter((task) => task.allow_notes);
+  if (configurableTasks.length === 0) return null;
+
+  const taskConfig = (attempt.task_config as Record<string, string> | null) ?? {};
+
+  return (
+    <ThemedView style={styles.section}>
+      <ThemedText type="smallBold" themeColor="textSecondary">
+        CHALLENGE DETAILS
+      </ThemedText>
+      <ThemedText type="small" themeColor="textSecondary">
+        Set these once and they&apos;ll be filled in automatically each day you complete the task.
+      </ThemedText>
+      <ThemedView style={styles.taskConfigList}>
+        {configurableTasks.map((task) => (
+          <TaskConfigRow
+            key={task.task_id}
+            label={task.label}
+            value={taskConfig[task.task_id] ?? ''}
+            onSubmit={(detail) => onSubmit(task.task_id, detail)}
+          />
+        ))}
+      </ThemedView>
+    </ThemedView>
+  );
+}
+
+function TaskConfigRow({
+  label,
+  value,
+  onSubmit,
+}: {
+  label: string;
+  value: string;
+  onSubmit: (detail: string) => void;
+}) {
+  const [draft, setDraft] = useState(value);
+
+  return (
+    <Card style={styles.taskConfigCard}>
+      <ThemedText type="small" themeColor="textSecondary">
+        {label}
+      </ThemedText>
+      <ThemedTextInput
+        placeholder="e.g. Atomic Habits"
+        value={draft}
+        onChangeText={setDraft}
+        onBlur={() => {
+          if (draft !== value) onSubmit(draft);
+        }}
+      />
+    </Card>
   );
 }
 
@@ -205,6 +282,14 @@ const styles = StyleSheet.create({
   },
   section: {
     gap: Spacing.two,
+  },
+  taskConfigList: {
+    gap: Spacing.two,
+    marginTop: Spacing.one,
+  },
+  taskConfigCard: {
+    padding: Spacing.three,
+    gap: Spacing.one,
   },
   inviteCard: {
     padding: Spacing.four,

@@ -21,6 +21,7 @@ type ToggleTaskAction = {
   taskId: string;
   completed: boolean;
   value?: Json;
+  notes?: string;
 };
 
 type SetNotesAction = {
@@ -118,6 +119,7 @@ async function processAction(action: PendingAction): Promise<void> {
         taskId: action.taskId,
         completed: action.completed,
         value: action.value,
+        notes: action.notes,
       });
       return;
     }

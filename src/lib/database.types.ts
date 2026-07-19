@@ -44,6 +44,7 @@ export type Database = {
           longest_day_streak: number
           start_date: string
           status: string
+          task_config: Json
           user_id: string
         }
         Insert: {
@@ -55,6 +56,7 @@ export type Database = {
           longest_day_streak?: number
           start_date: string
           status?: string
+          task_config?: Json
           user_id: string
         }
         Update: {
@@ -66,6 +68,7 @@ export type Database = {
           longest_day_streak?: number
           start_date?: string
           status?: string
+          task_config?: Json
           user_id?: string
         }
         Relationships: [
