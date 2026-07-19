@@ -119,6 +119,10 @@ export default function FeedScreen() {
   return (
     <ScrollView contentContainerStyle={styles.scrollContent}>
       <SafeAreaView style={styles.safeArea}>
+        <ThemedText type="title" style={styles.title}>
+          Feed
+        </ThemedText>
+
         {groups.length > 1 && (
           <ThemedView style={styles.groupSelector}>
             {groups.map(({ group }) => (
@@ -200,6 +204,9 @@ const styles = StyleSheet.create({
     paddingTop: Platform.select({ web: Spacing.six, default: Spacing.four }),
     paddingBottom: BottomTabInset + Spacing.four,
     gap: Spacing.four,
+  },
+  title: {
+    marginBottom: Spacing.one,
   },
   groupSelector: {
     flexDirection: 'row',
