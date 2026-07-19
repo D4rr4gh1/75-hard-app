@@ -6,9 +6,16 @@ import { supabase } from '@/lib/supabase';
 type AuthContextValue = {
   session: Session | null;
   loading: boolean;
+  isPasswordRecovery: boolean;
+  clearPasswordRecovery: () => void;
 };
 
-const AuthContext = createContext<AuthContextValue>({ session: null, loading: true });
+const AuthContext = createContext<AuthContextValue>({
+  session: null,
+  loading: true,
+  isPasswordRecovery: false,
+  clearPasswordRecovery: () => {},
+});
 
 /**
  * A session can outlive the account it points to (e.g. the local dev DB gets
@@ -26,6 +33,7 @@ async function hasMatchingProfile(userId: string): Promise<boolean> {
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -45,7 +53,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      // Fired once the clicked password-reset email link establishes a
+      // session — the root layout uses this to route to /reset-password
+      // instead of straight into the app.
+      if (event === 'PASSWORD_RECOVERY') setIsPasswordRecovery(true);
       syncSession(nextSession);
     });
 
@@ -55,7 +67,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  return <AuthContext.Provider value={{ session, loading }}>{children}</AuthContext.Provider>;
+  const clearPasswordRecovery = () => setIsPasswordRecovery(false);
+
+  return (
+    <AuthContext.Provider value={{ session, loading, isPasswordRecovery, clearPasswordRecovery }}>
+      {children}
+    </AuthContext.Provider>
+  );
 }
 
 export function useAuth() {

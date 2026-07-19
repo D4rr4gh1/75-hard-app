@@ -9,9 +9,10 @@ import { ThemedTextInput } from '@/components/themed-text-input';
 import { ThemedView } from '@/components/themed-view';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { supabase } from '@/lib/supabase';
+import { resolveLoginEmail } from '@/lib/username-login';
 
 export default function LoginScreen() {
-  const [email, setEmail] = useState('');
+  const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -19,9 +20,15 @@ export default function LoginScreen() {
   async function handleLogin() {
     setError(null);
     setLoading(true);
-    const { error: signInError } = await supabase.auth.signInWithPassword({ email, password });
-    setLoading(false);
-    if (signInError) setError(signInError.message);
+    try {
+      const email = await resolveLoginEmail(identifier);
+      const { error: signInError } = await supabase.auth.signInWithPassword({ email, password });
+      if (signInError) setError(signInError.message);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoading(false);
+    }
   }
 
   return (
@@ -30,19 +37,18 @@ export default function LoginScreen() {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.keyboardAvoiding}>
         <SafeAreaView style={styles.safeArea}>
-          <ThemedText type="title" style={styles.title}>
+          <ThemedText type="title" style={[styles.title, styles.brandTitle]}>
             75HardChallenge
           </ThemedText>
           <ThemedText themeColor="textSecondary">Sign in to keep your streak going.</ThemedText>
 
           <ThemedView style={styles.form}>
             <ThemedTextInput
-              placeholder="Email"
+              placeholder="Email or username"
               autoCapitalize="none"
-              autoComplete="email"
-              keyboardType="email-address"
-              value={email}
-              onChangeText={setEmail}
+              autoComplete="username"
+              value={identifier}
+              onChangeText={setIdentifier}
             />
             <ThemedTextInput
               placeholder="Password"
@@ -59,6 +65,12 @@ export default function LoginScreen() {
             )}
 
             <Button title="Sign in" loading={loading} onPress={handleLogin} />
+
+            <Link href="/(auth)/forgot-password" style={styles.forgotLink}>
+              <ThemedText type="link" themeColor="textSecondary">
+                Forgot password?
+              </ThemedText>
+            </Link>
           </ThemedView>
 
           <Link href="/(auth)/signup" style={styles.link}>
@@ -91,9 +103,16 @@ const styles = StyleSheet.create({
   title: {
     marginBottom: Spacing.one,
   },
+  brandTitle: {
+    fontSize: 34,
+    lineHeight: 38,
+  },
   form: {
     gap: Spacing.three,
     marginTop: Spacing.five,
+  },
+  forgotLink: {
+    alignSelf: 'center',
   },
   link: {
     marginTop: Spacing.five,

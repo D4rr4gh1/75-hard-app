@@ -546,6 +546,7 @@ export type Database = {
         }
       }
       create_invite_code: { Args: never; Returns: string }
+      get_email_for_username: { Args: { p_username: string }; Returns: string }
       is_friend: {
         Args: { p_user_id: string; p_viewer_id?: string }
         Returns: boolean

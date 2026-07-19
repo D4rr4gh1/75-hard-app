@@ -11,7 +11,7 @@ import { ThemePreferenceProvider } from '@/lib/theme-preference';
 SplashScreen.preventAutoHideAsync();
 
 function RootNavigator() {
-  const { session, loading } = useAuth();
+  const { session, loading, isPasswordRecovery } = useAuth();
   const segments = useSegments();
   const router = useRouter();
 
@@ -20,12 +20,19 @@ function RootNavigator() {
 
     const inAuthGroup = segments[0] === '(auth)';
 
+    // A clicked password-reset link establishes a real session, but it
+    // should land on the reset screen, not be treated as a normal sign-in.
+    if (isPasswordRecovery) {
+      if (segments[0] !== 'reset-password') router.replace('/reset-password');
+      return;
+    }
+
     if (!session && !inAuthGroup) {
       router.replace('/(auth)/login');
     } else if (session && inAuthGroup) {
       router.replace('/(tabs)');
     }
-  }, [session, loading, segments, router]);
+  }, [session, loading, segments, router, isPasswordRecovery]);
 
   if (loading) return null;
 
@@ -34,6 +41,7 @@ function RootNavigator() {
       <Stack.Screen name="(auth)" options={{ headerShown: false }} />
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
       <Stack.Screen name="custom-challenge" options={{ presentation: 'modal', title: 'Custom Challenge' }} />
+      <Stack.Screen name="reset-password" options={{ headerShown: false }} />
     </Stack>
   );
 }

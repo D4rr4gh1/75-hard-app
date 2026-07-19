@@ -18,6 +18,8 @@ export const supabase = createClient<Database>(supabaseUrl, supabaseAnonKey, {
     storage: AsyncStorage,
     autoRefreshToken: true,
     persistSession: true,
-    detectSessionInUrl: false,
+    // Needed so a clicked password-reset email link (which lands back on
+    // this app with tokens in the URL) actually establishes a session.
+    detectSessionInUrl: true,
   },
 });
