@@ -7,3 +7,13 @@
   --font-rounded: 'SF Pro Rounded', 'Hiragino Maru Gothic ProN', Meiryo, 'MS PGothic', sans-serif;
   --font-serif: Georgia, 'Times New Roman', serif;
 }
+
+/* react-native-web renders Pressable as a focusable div (plus button/a for
+   some roles), which gets the browser's default focus ring on click — this
+   is a touch-first app, so that ring just reads as a stray blue rectangle
+   around nav icons/buttons/chips. */
+div:focus,
+button:focus,
+a:focus {
+  outline: none;
+}

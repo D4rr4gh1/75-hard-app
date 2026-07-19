@@ -57,7 +57,7 @@ function TabIconButton({
 function TabBar({ children }: { children: React.ReactNode }) {
   const theme = useTheme();
   return (
-    <ThemedView style={[styles.bar, { borderTopColor: theme.border }]}>
+    <ThemedView type="background" style={[styles.bar, { borderTopColor: theme.border }]}>
       <ThemedView style={styles.barInner}>{children}</ThemedView>
     </ThemedView>
   );

@@ -11,6 +11,7 @@ import { TaskRow } from '@/components/task-row';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth-context';
 import {
   ChallengeAttempt,
@@ -403,6 +404,7 @@ function OnboardingView({
   onStart: (definitionId: string, groupId: string | null) => void;
   error: string | null;
 }) {
+  const theme = useTheme();
   const [selectedDefinitionId, setSelectedDefinitionId] = useState<string | null>(null);
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
 
@@ -426,8 +428,10 @@ function OnboardingView({
           {presets.map((preset) => (
             <Pressable key={preset.id} onPress={() => setSelectedDefinitionId(preset.id)}>
               <Card
-                type={selectedDefinitionId === preset.id ? 'backgroundSelected' : 'backgroundElement'}
-                style={styles.presetCard}>
+                style={[
+                  styles.presetCard,
+                  selectedDefinitionId === preset.id && { borderColor: theme.tint, borderWidth: 2 },
+                ]}>
                 <ThemedText type="subtitle">{preset.name}</ThemedText>
                 <ThemedText themeColor="textSecondary">{preset.duration_days} days</ThemedText>
               </Card>

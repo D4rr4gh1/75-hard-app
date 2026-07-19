@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet } from 'react-native';
+import { ActivityIndicator, Platform, ScrollView, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Avatar } from '@/components/avatar';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
+import { Chip } from '@/components/chip';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
@@ -139,15 +140,12 @@ export default function ProfileScreen() {
           </ThemedText>
           <ThemedView style={styles.chipRow}>
             {(['system', 'light', 'dark'] as ThemePreference[]).map((option) => (
-              <Pressable key={option} onPress={() => setPreference(option)}>
-                <ThemedView
-                  type={preference === option ? 'backgroundSelected' : 'backgroundElement'}
-                  style={styles.chip}>
-                  <ThemedText type="small" style={styles.capitalize}>
-                    {option}
-                  </ThemedText>
-                </ThemedView>
-              </Pressable>
+              <Chip
+                key={option}
+                label={option.charAt(0).toUpperCase() + option.slice(1)}
+                selected={preference === option}
+                onPress={() => setPreference(option)}
+              />
             ))}
           </ThemedView>
         </ThemedView>
@@ -216,13 +214,5 @@ const styles = StyleSheet.create({
   chipRow: {
     flexDirection: 'row',
     gap: Spacing.two,
-  },
-  chip: {
-    paddingHorizontal: Spacing.four,
-    paddingVertical: Spacing.two,
-    borderRadius: Spacing.five,
-  },
-  capitalize: {
-    textTransform: 'capitalize',
   },
 });

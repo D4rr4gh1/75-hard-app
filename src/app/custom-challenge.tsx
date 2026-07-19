@@ -5,6 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
+import { Chip } from '@/components/chip';
 import { GroupPicker } from '@/components/group-picker';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedTextInput } from '@/components/themed-text-input';
@@ -181,13 +182,7 @@ function TaskDraftEditor({
 
       <ThemedView style={styles.chipRow}>
         {(['checkbox', 'counter', 'duration'] as TaskKind[]).map((kind) => (
-          <Pressable key={kind} onPress={() => onChange({ kind })}>
-            <ThemedView
-              type={draft.kind === kind ? 'backgroundSelected' : 'backgroundElement'}
-              style={styles.chip}>
-              <ThemedText type="small">{kind}</ThemedText>
-            </ThemedView>
-          </Pressable>
+          <Chip key={kind} label={kind} selected={draft.kind === kind} onPress={() => onChange({ kind })} />
         ))}
       </ThemedView>
 
@@ -211,19 +206,18 @@ function TaskDraftEditor({
 
       <ThemedView style={styles.chipRow}>
         {(['daily', 'weekly'] as TaskFrequency[]).map((frequency) => (
-          <Pressable key={frequency} onPress={() => onChange({ frequency })}>
-            <ThemedView
-              type={draft.frequency === frequency ? 'backgroundSelected' : 'backgroundElement'}
-              style={styles.chip}>
-              <ThemedText type="small">{frequency}</ThemedText>
-            </ThemedView>
-          </Pressable>
+          <Chip
+            key={frequency}
+            label={frequency}
+            selected={draft.frequency === frequency}
+            onPress={() => onChange({ frequency })}
+          />
         ))}
-        <Pressable onPress={() => onChange({ allowNotes: !draft.allowNotes })}>
-          <ThemedView type={draft.allowNotes ? 'backgroundSelected' : 'backgroundElement'} style={styles.chip}>
-            <ThemedText type="small">Allow notes</ThemedText>
-          </ThemedView>
-        </Pressable>
+        <Chip
+          label="Allow notes"
+          selected={draft.allowNotes}
+          onPress={() => onChange({ allowNotes: !draft.allowNotes })}
+        />
       </ThemedView>
 
       <Pressable onPress={onRemove}>
@@ -262,11 +256,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: Spacing.two,
-  },
-  chip: {
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.two,
-    borderRadius: Spacing.five,
   },
   row: {
     flexDirection: 'row',

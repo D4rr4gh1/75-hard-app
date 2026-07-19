@@ -5,6 +5,7 @@
 
 import '@/global.css';
 
+import { DarkTheme, DefaultTheme, Theme } from 'expo-router';
 import { Platform } from 'react-native';
 
 export const Colors = {
@@ -69,3 +70,28 @@ export const Spacing = {
 
 export const BottomTabInset = Platform.select({ ios: 50, android: 80, web: 64 }) ?? 0;
 export const MaxContentWidth = 800;
+
+/**
+ * React Navigation's own DarkTheme/DefaultTheme colors (a generic
+ * rgb(242,242,242) background etc.) are entirely disconnected from our
+ * palette above — the navigator paints its own screen background using
+ * these regardless of what ThemedView/ThemedText do, so without this the
+ * app canvas never actually reflected our theme at all.
+ */
+export function getNavigationTheme(scheme: 'light' | 'dark'): Theme {
+  const base = scheme === 'dark' ? DarkTheme : DefaultTheme;
+  const palette = Colors[scheme];
+  return {
+    ...base,
+    dark: scheme === 'dark',
+    colors: {
+      ...base.colors,
+      primary: palette.tint,
+      background: palette.background,
+      card: palette.backgroundElement,
+      text: palette.text,
+      border: palette.border,
+      notification: palette.tint,
+    },
+  };
+}
