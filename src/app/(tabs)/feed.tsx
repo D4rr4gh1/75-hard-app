@@ -1,7 +1,18 @@
 import { Ionicons } from '@expo/vector-icons';
-import { Link } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet } from 'react-native';
+import { Link, useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  AppState,
+  GestureResponderEvent,
+  NativeScrollEvent,
+  NativeSyntheticEvent,
+  Platform,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Avatar } from '@/components/avatar';
@@ -14,6 +25,16 @@ import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth-context';
 import { CheckinPayload, FeedEventWithActor, getFeed } from '@/lib/feed';
 import { ChallengeGroup, getMyGroups, GroupRole } from '@/lib/groups';
+
+const PULL_THRESHOLD = 64;
+
+/** DOM TouchEvents (web) only carry position on `touches`/`changedTouches`,
+ * unlike native RN's touch events which also set it at the top level. */
+function touchY(e: GestureResponderEvent): number | null {
+  const touches = (e.nativeEvent as unknown as { touches?: { pageY: number }[] }).touches;
+  if (touches && touches.length > 0) return touches[0].pageY;
+  return e.nativeEvent.pageY ?? null;
+}
 
 function eventText(event: FeedEventWithActor): string {
   const name = event.actor.display_name ?? event.actor.username;
@@ -39,10 +60,16 @@ export default function FeedScreen() {
   const userId = session?.user.id;
 
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [pullDistance, setPullDistance] = useState(0);
   const [groups, setGroups] = useState<{ role: GroupRole; group: ChallengeGroup }[]>([]);
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
   const [events, setEvents] = useState<FeedEventWithActor[]>([]);
   const [error, setError] = useState<string | null>(null);
+
+  const hasLoadedRef = useRef(false);
+  const touchStartY = useRef<number | null>(null);
+  const scrollOffsetY = useRef(0);
 
   useEffect(() => {
     if (!userId) return;
@@ -53,7 +80,11 @@ export default function FeedScreen() {
 
   const refresh = useCallback(() => {
     let active = true;
-    setLoading(true);
+    // Only the very first load blocks the screen with a spinner — every
+    // refresh after that keeps the current list on screen and shows the
+    // pull/RefreshControl indicator instead, so re-fetching never blanks it.
+    if (hasLoadedRef.current) setRefreshing(true);
+    else setLoading(true);
     setError(null);
 
     getFeed(selectedGroupId)
@@ -62,7 +93,11 @@ export default function FeedScreen() {
       })
       .catch((e) => setError(e instanceof Error ? e.message : String(e)))
       .finally(() => {
-        if (active) setLoading(false);
+        if (active) {
+          hasLoadedRef.current = true;
+          setLoading(false);
+          setRefreshing(false);
+        }
       });
 
     return () => {
@@ -70,11 +105,70 @@ export default function FeedScreen() {
     };
   }, [selectedGroupId]);
 
-  useEffect(() => refresh(), [refresh]);
+  // The tabs layout keeps every visited tab mounted (just hidden) rather than
+  // unmounting it, so a plain mount effect never re-fires when switching back
+  // to this tab — useFocusEffect is what re-fetches on both the initial visit
+  // and every return visit.
+  useFocusEffect(
+    useCallback(() => {
+      refresh();
+    }, [refresh])
+  );
+
+  // Backgrounding the whole PWA (home screen / app switcher) doesn't change
+  // which tab is focused, so useFocusEffect alone won't catch it — iOS keeps
+  // a home-screen PWA's JS alive rather than reloading it, and this is what
+  // refetches once it's back in the foreground.
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') refresh();
+    });
+    return () => subscription.remove();
+  }, [refresh]);
+
+  // react-native-web's RefreshControl is a stub that ignores onRefresh, so
+  // pull-to-refresh on the web/PWA build needs a hand-rolled touch gesture;
+  // native iOS/Android get the real thing via the RefreshControl prop below.
+  const handleScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    scrollOffsetY.current = e.nativeEvent.contentOffset.y;
+  }, []);
+
+  const handleTouchStart = useCallback((e: GestureResponderEvent) => {
+    if (Platform.OS !== 'web' || scrollOffsetY.current > 0) return;
+    touchStartY.current = touchY(e);
+  }, []);
+
+  const handleTouchMove = useCallback((e: GestureResponderEvent) => {
+    if (Platform.OS !== 'web' || touchStartY.current === null) return;
+    const y = touchY(e);
+    if (y === null) return;
+    const delta = y - touchStartY.current;
+    if (delta > 0) setPullDistance(Math.min(delta, PULL_THRESHOLD * 1.5));
+  }, []);
+
+  const handleTouchEnd = useCallback(() => {
+    if (Platform.OS !== 'web' || touchStartY.current === null) return;
+    if (pullDistance >= PULL_THRESHOLD) refresh();
+    touchStartY.current = null;
+    setPullDistance(0);
+  }, [pullDistance, refresh]);
 
   return (
-    <ScrollView contentContainerStyle={styles.scrollContent}>
+    <ScrollView
+      contentContainerStyle={styles.scrollContent}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}
+      onScroll={handleScroll}
+      onTouchStart={handleTouchStart}
+      onTouchMove={handleTouchMove}
+      onTouchEnd={handleTouchEnd}
+      scrollEventThrottle={16}
+    >
       <SafeAreaView style={styles.safeArea}>
+        {Platform.OS === 'web' && (pullDistance > 0 || refreshing) && (
+          <ThemedView style={[styles.pullIndicator, { height: refreshing ? 40 : Math.min(pullDistance, 40) }]}>
+            <ActivityIndicator size="small" />
+          </ThemedView>
+        )}
         <ThemedText type="title" style={styles.title}>
           Feed
         </ThemedText>
@@ -160,6 +254,12 @@ const styles = StyleSheet.create({
   },
   title: {
     marginBottom: Spacing.one,
+  },
+  pullIndicator: {
+    width: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
   },
   groupSelector: {
     flexDirection: 'row',
