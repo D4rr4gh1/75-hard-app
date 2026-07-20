@@ -45,7 +45,8 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
-    "lint": "expo lint"
+    "lint": "expo lint",
+    "deploy:web": "expo export -p web && printf '!node_modules\\n!**/node_modules/**\\n' > dist/.vercelignore && mkdir -p dist/.vercel && printf '{\"projectId\":\"prj_JLY7DQXO3BjApJYAMTj8M1d80y1f\",\"orgId\":\"team_Fcc6tToPCdenqMCXxpaxC5c5\",\"projectName\":\"75hardchallenge\"}' > dist/.vercel/project.json && npx vercel deploy dist --prod --yes"
   },
   "private": true
 }
