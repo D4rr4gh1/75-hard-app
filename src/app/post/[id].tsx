@@ -1,14 +1,16 @@
 import { Image } from 'expo-image';
 import { Stack, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { ActivityIndicator, Platform, ScrollView, StyleSheet } from 'react-native';
+import { useCallback, useRef, useState } from 'react';
+import { ActivityIndicator, Platform, RefreshControl, ScrollView, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Avatar } from '@/components/avatar';
 import { Card } from '@/components/card';
+import { PullIndicator } from '@/components/pull-indicator';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
+import { usePullToRefresh } from '@/hooks/use-pull-to-refresh';
 import { useTheme } from '@/hooks/use-theme';
 import { CheckinPayload, CheckinTaskSummary, FeedEventWithActor, getFeedEvent, getSignedPhotoUrl } from '@/lib/feed';
 
@@ -24,13 +26,19 @@ export default function PostDetailScreen() {
   const theme = useTheme();
 
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [event, setEvent] = useState<FeedEventWithActor | null>(null);
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const hasLoadedRef = useRef(false);
+
+  const refresh = useCallback(() => {
     if (!id) return;
     let active = true;
+    if (hasLoadedRef.current) setRefreshing(true);
+    else setLoading(true);
+    setError(null);
 
     getFeedEvent(id)
       .then(async (data) => {
@@ -42,13 +50,19 @@ export default function PostDetailScreen() {
       })
       .catch((e) => setError(e instanceof Error ? e.message : String(e)))
       .finally(() => {
-        if (active) setLoading(false);
+        if (active) {
+          hasLoadedRef.current = true;
+          setLoading(false);
+          setRefreshing(false);
+        }
       });
 
     return () => {
       active = false;
     };
   }, [id]);
+
+  const { pullDistance, scrollViewProps } = usePullToRefresh(refresh);
 
   if (loading) {
     return (
@@ -70,9 +84,14 @@ export default function PostDetailScreen() {
   const name = event.actor.display_name ?? event.actor.username;
 
   return (
-    <ScrollView contentContainerStyle={styles.scrollContent}>
+    <ScrollView
+      contentContainerStyle={styles.scrollContent}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}
+      {...scrollViewProps}
+    >
       <Stack.Screen options={{ title: `Day ${payload.day}` }} />
       <SafeAreaView style={styles.safeArea} edges={['bottom', 'left', 'right']}>
+        <PullIndicator pullDistance={pullDistance} refreshing={refreshing} />
         <ThemedView style={styles.header}>
           <Avatar uri={event.actor.avatar_url} name={name} size={36} />
           <ThemedView style={styles.headerText}>

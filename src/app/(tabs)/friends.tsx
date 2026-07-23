@@ -1,13 +1,15 @@
-import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Platform, ScrollView, StyleSheet } from 'react-native';
+import { useCallback, useRef, useState } from 'react';
+import { ActivityIndicator, Platform, RefreshControl, ScrollView, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/button';
+import { PullIndicator } from '@/components/pull-indicator';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedTextInput } from '@/components/themed-text-input';
 import { ThemedView } from '@/components/themed-view';
 import { UserRow } from '@/components/user-row';
 import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
+import { usePullToRefresh } from '@/hooks/use-pull-to-refresh';
 import { useAuth } from '@/lib/auth-context';
 import {
   cancelFriendRequest,
@@ -28,6 +30,7 @@ export default function FriendsScreen() {
   const userId = session?.user.id;
 
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [friends, setFriends] = useState<Profile[]>([]);
   const [incoming, setIncoming] = useState<(FriendRequest & { requester: Profile })[]>([]);
   const [outgoing, setOutgoing] = useState<(FriendRequest & { addressee: Profile })[]>([]);
@@ -37,9 +40,12 @@ export default function FriendsScreen() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const hasLoadedRef = useRef(false);
+
   const refresh = useCallback(async () => {
     if (!userId) return;
-    setLoading(true);
+    if (hasLoadedRef.current) setRefreshing(true);
+    else setLoading(true);
     setError(null);
     try {
       const [friendsData, incomingData, outgoingData] = await Promise.all([
@@ -53,13 +59,13 @@ export default function FriendsScreen() {
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
+      hasLoadedRef.current = true;
       setLoading(false);
+      setRefreshing(false);
     }
   }, [userId]);
 
-  useEffect(() => {
-    refresh();
-  }, [refresh]);
+  const { pullDistance, scrollViewProps } = usePullToRefresh(refresh);
 
   function statusFor(profileId: string): Status {
     if (friends.some((f) => f.id === profileId)) return 'friend';
@@ -119,8 +125,13 @@ export default function FriendsScreen() {
   }
 
   return (
-    <ScrollView contentContainerStyle={styles.scrollContent}>
+    <ScrollView
+      contentContainerStyle={styles.scrollContent}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}
+      {...scrollViewProps}
+    >
       <SafeAreaView style={styles.safeArea}>
+        <PullIndicator pullDistance={pullDistance} refreshing={refreshing} />
         <ThemedText type="title" style={styles.title}>
           Friends
         </ThemedText>

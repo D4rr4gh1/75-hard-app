@@ -1,15 +1,17 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Platform, ScrollView, StyleSheet } from 'react-native';
+import { useCallback, useRef, useState } from 'react';
+import { ActivityIndicator, Platform, RefreshControl, ScrollView, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
+import { PullIndicator } from '@/components/pull-indicator';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedTextInput } from '@/components/themed-text-input';
 import { ThemedView } from '@/components/themed-view';
 import { UserRow } from '@/components/user-row';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
+import { usePullToRefresh } from '@/hooks/use-pull-to-refresh';
 import { useAuth } from '@/lib/auth-context';
 import {
   ChallengeGroup,
@@ -29,17 +31,21 @@ export default function GroupDetailScreen() {
   const router = useRouter();
 
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [group, setGroup] = useState<ChallengeGroup | null>(null);
   const [members, setMembers] = useState<{ role: GroupRole; joined_at: string; profile: Profile }[]>([]);
   const [nameDraft, setNameDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const hasLoadedRef = useRef(false);
+
   const isAdmin = members.find((m) => m.profile.id === userId)?.role === 'admin';
 
   const refresh = useCallback(async () => {
     if (!id) return;
-    setLoading(true);
+    if (hasLoadedRef.current) setRefreshing(true);
+    else setLoading(true);
     setError(null);
     try {
       const [groupData, membersData] = await Promise.all([getGroup(id), getGroupMembers(id)]);
@@ -49,13 +55,13 @@ export default function GroupDetailScreen() {
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
+      hasLoadedRef.current = true;
       setLoading(false);
+      setRefreshing(false);
     }
   }, [id]);
 
-  useEffect(() => {
-    refresh();
-  }, [refresh]);
+  const { pullDistance, scrollViewProps } = usePullToRefresh(refresh);
 
   async function handleRename() {
     if (!group || !nameDraft.trim() || nameDraft === group.name) return;
@@ -109,9 +115,14 @@ export default function GroupDetailScreen() {
   }
 
   return (
-    <ScrollView contentContainerStyle={styles.scrollContent}>
+    <ScrollView
+      contentContainerStyle={styles.scrollContent}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}
+      {...scrollViewProps}
+    >
       <Stack.Screen options={{ title: group.name }} />
       <SafeAreaView style={styles.safeArea} edges={['bottom', 'left', 'right']}>
+        <PullIndicator pullDistance={pullDistance} refreshing={refreshing} />
         {error && (
           <ThemedText type="small" themeColor="danger">
             {error}

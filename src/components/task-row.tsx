@@ -15,6 +15,9 @@ type TaskRowProps = {
   completion?: TaskCompletion;
   streak?: number;
   busy?: boolean;
+  /** Already used elsewhere this week (e.g. 75 Soft's once-a-week recovery
+   * day) — shown greyed out and non-interactive until it resets on Monday. */
+  blocked?: boolean;
   onToggle: (completed: boolean, amount?: number) => void;
   onNotesSubmit: (notes: string) => void;
   onPhotoPress?: () => void;
@@ -30,6 +33,7 @@ export function TaskRow({
   completion,
   streak,
   busy,
+  blocked,
   onToggle,
   onNotesSubmit,
   onPhotoPress,
@@ -51,7 +55,7 @@ export function TaskRow({
   const notes = notesDraft ?? completion?.notes ?? '';
 
   function handlePress() {
-    if (busy) return;
+    if (busy || blocked) return;
     if (isPhotoTask) {
       onPhotoPress?.();
       return;
@@ -67,13 +71,15 @@ export function TaskRow({
   }
 
   return (
-    <ThemedView type="backgroundElement" style={[styles.row, { borderColor: theme.border }]}>
+    <ThemedView
+      type="backgroundElement"
+      style={[styles.row, { borderColor: theme.border }, blocked && styles.blockedRow]}>
       <Pressable
         onPress={handlePress}
-        disabled={busy}
+        disabled={busy || blocked}
         style={styles.mainRow}
         accessibilityRole="checkbox"
-        accessibilityState={{ checked: isComplete }}>
+        accessibilityState={{ checked: isComplete, disabled: blocked }}>
         <ThemedView
           style={[
             styles.indicator,
@@ -94,6 +100,11 @@ export function TaskRow({
           {isPhotoTask && isComplete && (
             <ThemedText type="small" themeColor="textSecondary">
               Photo saved
+            </ThemedText>
+          )}
+          {blocked && (
+            <ThemedText type="small" themeColor="textSecondary">
+              Used this week — available again Monday
             </ThemedText>
           )}
         </ThemedView>
@@ -138,6 +149,9 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     padding: Spacing.three,
     gap: Spacing.two,
+  },
+  blockedRow: {
+    opacity: 0.5,
   },
   mainRow: {
     flexDirection: 'row',

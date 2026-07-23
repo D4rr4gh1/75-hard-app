@@ -22,3 +22,13 @@ export function dayNumber(startDate: string, onDate: string): number {
   const on = Date.UTC(oy, om - 1, od);
   return Math.round((on - start) / 86_400_000) + 1;
 }
+
+/** Monday of the week containing this date — used for once-per-week tasks
+ * (e.g. 75 Soft's active recovery day), which reset every Monday morning. */
+export function weekStartDate(isoDateString: string): string {
+  const [year, month, day] = isoDateString.split('-').map(Number);
+  const date = new Date(year, month - 1, day);
+  const weekday = date.getDay(); // 0 = Sunday, 1 = Monday, ... 6 = Saturday
+  const diffToMonday = weekday === 0 ? -6 : 1 - weekday;
+  return addDays(isoDateString, diffToMonday);
+}

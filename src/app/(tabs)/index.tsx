@@ -1,16 +1,18 @@
 import * as ImagePicker from 'expo-image-picker';
 import { Link } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet } from 'react-native';
+import { useCallback, useRef, useState } from 'react';
+import { ActivityIndicator, Platform, Pressable, RefreshControl, ScrollView, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { GroupPicker } from '@/components/group-picker';
+import { PullIndicator } from '@/components/pull-indicator';
 import { TaskRow } from '@/components/task-row';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
+import { usePullToRefresh } from '@/hooks/use-pull-to-refresh';
 import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth-context';
 import {
@@ -54,6 +56,7 @@ export default function HomeScreen() {
   const isOnline = useIsOnline();
 
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [presets, setPresets] = useState<ChallengeDefinition[]>([]);
   const [groups, setGroups] = useState<{ role: GroupRole; group: ChallengeGroup }[]>([]);
   const [attempt, setAttempt] = useState<Attempt | null>(null);
@@ -63,9 +66,15 @@ export default function HomeScreen() {
   const [offlineNoCache, setOfflineNoCache] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const hasLoadedRef = useRef(false);
+
   const refresh = useCallback(async () => {
     if (!userId) return;
-    setLoading(true);
+    // Only the very first load blocks the screen with a spinner — every
+    // refresh after that keeps the current checklist on screen and shows the
+    // pull/RefreshControl indicator instead, so re-fetching never blanks it.
+    if (hasLoadedRef.current) setRefreshing(true);
+    else setLoading(true);
     setError(null);
     setOfflineNoCache(false);
 
@@ -80,7 +89,9 @@ export default function HomeScreen() {
         setOfflineNoCache(true);
       }
       setPendingCount(await getPendingCount());
+      hasLoadedRef.current = true;
       setLoading(false);
+      setRefreshing(false);
       return;
     }
 
@@ -109,13 +120,13 @@ export default function HomeScreen() {
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
+      hasLoadedRef.current = true;
       setLoading(false);
+      setRefreshing(false);
     }
   }, [userId, isOnline]);
 
-  useEffect(() => {
-    refresh();
-  }, [refresh]);
+  const { pullDistance, scrollViewProps } = usePullToRefresh(refresh);
 
   async function handleStart(definitionId: string, groupId: string | null) {
     if (!userId) return;
@@ -293,8 +304,13 @@ export default function HomeScreen() {
   const today = dayNumber(attempt.start_date, checklist?.log.log_date ?? attempt.start_date);
 
   return (
-    <ScrollView contentContainerStyle={styles.scrollContent}>
+    <ScrollView
+      contentContainerStyle={styles.scrollContent}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}
+      {...scrollViewProps}
+    >
       <SafeAreaView style={styles.safeArea}>
+        <PullIndicator pullDistance={pullDistance} refreshing={refreshing} />
         <ThemedView style={styles.header}>
           <ThemedText type="subtitle">{attempt.challenge_definitions.name}</ThemedText>
           {attempt.challenge_groups && (
@@ -340,6 +356,7 @@ export default function HomeScreen() {
           {taskSchema.map((task) => {
             const completion = checklist?.completions.find((c) => c.task_id === task.task_id);
             const streak = checklist?.taskStreaks.find((s) => s.task_id === task.task_id)?.current_streak;
+            const blocked = !completion && (checklist?.blockedTaskIds.includes(task.task_id) ?? false);
             return (
               <TaskRow
                 key={task.task_id}
@@ -347,6 +364,7 @@ export default function HomeScreen() {
                 completion={completion}
                 streak={streak}
                 busy={busyTaskId === task.task_id}
+                blocked={blocked}
                 onToggle={(completed, amount) => handleToggle(task, completed, amount)}
                 onNotesSubmit={(notes) => handleNotes(task.task_id, notes)}
                 onPhotoPress={() => handlePhotoPress(task)}

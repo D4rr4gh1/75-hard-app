@@ -1,14 +1,16 @@
 import { Link, useRouter } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet } from 'react-native';
+import { useCallback, useRef, useState } from 'react';
+import { ActivityIndicator, Platform, Pressable, RefreshControl, ScrollView, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
+import { PullIndicator } from '@/components/pull-indicator';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedTextInput } from '@/components/themed-text-input';
 import { ThemedView } from '@/components/themed-view';
 import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
+import { usePullToRefresh } from '@/hooks/use-pull-to-refresh';
 import { useAuth } from '@/lib/auth-context';
 import { ChallengeGroup, createGroup, getMyGroups, GroupRole, joinGroup } from '@/lib/groups';
 
@@ -18,6 +20,7 @@ export default function GroupsListScreen() {
   const router = useRouter();
 
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [groups, setGroups] = useState<{ role: GroupRole; group: ChallengeGroup }[]>([]);
   const [groupName, setGroupName] = useState('');
   const [inviteCode, setInviteCode] = useState('');
@@ -25,22 +28,25 @@ export default function GroupsListScreen() {
   const [joining, setJoining] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const hasLoadedRef = useRef(false);
+
   const refresh = useCallback(async () => {
     if (!userId) return;
-    setLoading(true);
+    if (hasLoadedRef.current) setRefreshing(true);
+    else setLoading(true);
     setError(null);
     try {
       setGroups(await getMyGroups(userId));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
+      hasLoadedRef.current = true;
       setLoading(false);
+      setRefreshing(false);
     }
   }, [userId]);
 
-  useEffect(() => {
-    refresh();
-  }, [refresh]);
+  const { pullDistance, scrollViewProps } = usePullToRefresh(refresh);
 
   async function handleCreate() {
     if (!groupName.trim()) return;
@@ -75,8 +81,13 @@ export default function GroupsListScreen() {
   }
 
   return (
-    <ScrollView contentContainerStyle={styles.scrollContent}>
+    <ScrollView
+      contentContainerStyle={styles.scrollContent}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}
+      {...scrollViewProps}
+    >
       <SafeAreaView style={styles.safeArea} edges={['bottom', 'left', 'right']}>
+        <PullIndicator pullDistance={pullDistance} refreshing={refreshing} />
         <ThemedText type="title" style={styles.title}>
           Groups
         </ThemedText>

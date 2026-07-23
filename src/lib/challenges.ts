@@ -1,5 +1,5 @@
 import { Database, Json } from '@/lib/database.types';
-import { addDays, dayNumber, todayISODate } from '@/lib/date';
+import { addDays, dayNumber, todayISODate, weekStartDate } from '@/lib/date';
 import {
   CheckinPayload,
   CheckinTaskSummary,
@@ -8,7 +8,7 @@ import {
   upsertFeedEvent,
 } from '@/lib/feed';
 import { supabase } from '@/lib/supabase';
-import { requiredDailyTasks, TaskSchemaEntry } from '@/types/challenge';
+import { isTaskSatisfied, requiredDailyTasks, TaskSchemaEntry } from '@/types/challenge';
 
 /** Reached-day milestones to post to the group feed; the final day is
  * handled separately as a "completed" milestone instead. */
@@ -118,6 +118,21 @@ export async function startAttempt(
   return data;
 }
 
+/** Lets a user correct their challenge's start date (e.g. they started a few
+ * days ago but only just set up the app) — every "day" display and milestone
+ * derives from this rather than a stored day counter, so this alone reshapes
+ * the whole attempt's timeline. */
+export async function updateStartDate(attemptId: string, startDate: string): Promise<ChallengeAttempt> {
+  const { data, error } = await supabase
+    .from('challenge_attempts')
+    .update({ start_date: startDate })
+    .eq('id', attemptId)
+    .select()
+    .single();
+  if (error) throw error;
+  return data;
+}
+
 export async function restartAttempt(attempt: ChallengeAttempt): Promise<ChallengeAttempt> {
   const { error } = await supabase
     .from('challenge_attempts')
@@ -158,7 +173,31 @@ export type ChecklistState = {
   completions: TaskCompletion[];
   taskStreaks: TaskStreak[];
   streakJustBroke: boolean;
+  /** Once-per-week tasks (e.g. 75 Soft's recovery day) already used on a
+   * different day this week — not selectable again until next Monday.
+   * A plain array (not a Set) so it survives the offline JSON cache round-trip. */
+  blockedTaskIds: string[];
 };
+
+/** Whether a once-per-week task (identified by `substitutes_for` being set)
+ * was already completed on some other day within the week containing
+ * `today` — used to block re-selecting it until the week resets on Monday. */
+async function isWeeklyTaskUsedElsewhereThisWeek(
+  attemptId: string,
+  taskId: string,
+  today: string,
+  excludeLogId: string
+): Promise<boolean> {
+  const { data, error } = await supabase
+    .from('daily_logs')
+    .select('id, task_completions!inner(task_id)')
+    .eq('attempt_id', attemptId)
+    .eq('task_completions.task_id', taskId)
+    .gte('log_date', weekStartDate(today))
+    .neq('id', excludeLogId);
+  if (error) throw error;
+  return (data ?? []).length > 0;
+}
 
 /**
  * Loads (or creates) today's daily log for an attempt. On a day's first
@@ -218,7 +257,16 @@ export async function loadTodayChecklist(
   if (completionsError) throw completionsError;
   if (streaksError) throw streaksError;
 
-  return { log, completions: completions ?? [], taskStreaks: taskStreaks ?? [], streakJustBroke };
+  const weeklySubstituteTasks = taskSchema.filter((t) => t.frequency === 'weekly' && t.substitutes_for);
+  const blockedChecks = await Promise.all(
+    weeklySubstituteTasks.map(async (t) => ({
+      taskId: t.task_id,
+      usedElsewhere: await isWeeklyTaskUsedElsewhereThisWeek(attempt.id, t.task_id, today, log.id),
+    }))
+  );
+  const blockedTaskIds = blockedChecks.filter((c) => c.usedElsewhere).map((c) => c.taskId);
+
+  return { log, completions: completions ?? [], taskStreaks: taskStreaks ?? [], streakJustBroke, blockedTaskIds };
 }
 
 async function breakStreakIfDayWasMissed(attempt: ChallengeAttempt, today: string): Promise<boolean> {
@@ -354,7 +402,10 @@ async function syncDayRoundupPost(
     duration_days: durationDays,
     photo_path: photoRow?.photo_path ?? null,
     complete: allComplete,
-    progress: { done: required.filter((t) => completedIds.has(t.task_id)).length, total: required.length },
+    progress: {
+      done: required.filter((t) => isTaskSatisfied(t, taskSchema, completedIds)).length,
+      total: required.length,
+    },
     tasks,
   };
 
@@ -382,7 +433,7 @@ async function recomputeDayCompletion(
   if (error) throw error;
 
   const completedIds = new Set((completions ?? []).map((c) => c.task_id));
-  const allComplete = required.every((task) => completedIds.has(task.task_id));
+  const allComplete = required.every((task) => isTaskSatisfied(task, taskSchema, completedIds));
 
   await syncDayRoundupPost(attempt, log, taskSchema, durationDays, challengeName, completions ?? [], allComplete);
 
@@ -448,6 +499,18 @@ export async function setTaskCompletion(params: {
   const { attempt, log, taskSchema, durationDays, challengeName, taskId, completed, value, notes } = params;
 
   if (completed) {
+    // TaskRow re-calls this with completed: true on every amount-field blur
+    // (e.g. correcting a counter's amount) even when nothing was unticked, so
+    // whether a completion already existed determines whether this is a new
+    // completion or just an edit — the streak may only advance on the former.
+    const { data: existing, error: existingError } = await supabase
+      .from('task_completions')
+      .select('id')
+      .eq('daily_log_id', log.id)
+      .eq('task_id', taskId)
+      .maybeSingle();
+    if (existingError) throw existingError;
+
     // notes is omitted entirely (rather than sent as null) when the caller
     // isn't setting it, so re-completing an already-completed task (e.g.
     // adjusting a counter's amount) doesn't wipe out a note it already has.
@@ -463,6 +526,10 @@ export async function setTaskCompletion(params: {
         { onConflict: 'daily_log_id,task_id' }
       );
     if (error) throw error;
+
+    if (!existing) {
+      await updateTaskStreak(attempt, taskId, true);
+    }
   } else {
     const { error } = await supabase
       .from('task_completions')
@@ -470,9 +537,10 @@ export async function setTaskCompletion(params: {
       .eq('daily_log_id', log.id)
       .eq('task_id', taskId);
     if (error) throw error;
+
+    await updateTaskStreak(attempt, taskId, false);
   }
 
-  await updateTaskStreak(attempt, taskId, completed);
   return recomputeDayCompletion(attempt, log, taskSchema, durationDays, challengeName);
 }
 
